@@ -12,7 +12,7 @@ A simple step sequencer for the R36S and other 640x480 handhelds: eight sample t
 
 ## Install
 
-1. Download `GROOVE-36-R36S.zip` from the Releases page and unzip it.
+1. Download [GROOVE-36-R36S.zip](https://github.com/Znidz/GROOVE-36/raw/main/download/GROOVE-36-R36S.zip) and unzip it.
 2. Put the card in your computer and open the `roms/ports` folder.
 3. Copy `GROOVE-36.sh` and the `groove36` folder into it.
 4. Put the card back, refresh the games list, and open **Ports > GROOVE-36**.
