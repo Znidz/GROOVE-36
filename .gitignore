@@ -1,0 +1,7 @@
+groove36
+projects/*
+exports/*
+samples/*
+!samples/READ_ME.txt
+log.txt
+*.o

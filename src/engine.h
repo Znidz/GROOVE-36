@@ -1,0 +1,96 @@
+/* GROOVE-36 - engine.h : the song data and the sound engine. GPL-3.0-or-later.
+ *
+ * The program is split in two halves:
+ *   engine.c  makes sound. It knows nothing about screens or buttons.
+ *   main.c    draws the screens and reads the buttons. It edits "Project".
+ * They share one Project: the screen side changes it, the engine reads it. */
+#ifndef ENGINE_H
+#define ENGINE_H
+#include <stdint.h>
+
+#define SR       44100
+#define NDRUM    8              /* tracks 0-7  : drums / samples            */
+#define T_SYN1   8              /* track  8    : synth 1                    */
+#define T_SYN2   9              /* track  9    : synth 2                    */
+#define T_NOISE  10             /* track  10   : noise                      */
+#define NTRK     11
+#define NPAT     32
+#define NSTEP    64
+#define NSONG    64
+#define ACCENT_VEL 115           /* steps this loud count as accents      */
+#define NPREV    1              /* one extra sample slot to preview files   */
+
+/* Every sound setting of a track. The table PI[] (engine.c) describes them. */
+enum { P_TUNE, P_START, P_REVERSE, P_CHOKE,
+       P_OSC1, P_OSC2, P_INTERVAL, P_DETUNE, P_MIX, P_SUB, P_PW, P_GLIDE, P_COLOUR,
+       P_ENGINE, P_SIDWAVE, P_SIDMOD, P_CHIP, P_HIT, P_PWM, P_PWMRATE, P_ARP, P_ARPSPD, P_ACWAVE, P_ACCENT, P_DIST,
+       P_BWAVE, P_BSWEEP, P_BSWTIME, P_BJUMP, P_BJTIME, P_BFM, P_BRATIO, P_BWARB, P_BWSPD, P_BREP, P_CHAOS,
+       P_ATTACK, P_DECAY, P_SUSTAIN, P_RELEASE,
+       P_VCF, P_CUTOFF, P_RESO, P_FENV, P_FDECAY, P_DRIVE, P_CRUSH,
+       P_LWAVE, P_LRATE, P_LDEPTH, P_LDEST, P_DELAY, P_REVERB,
+       P_LEVEL, P_PAN, P_COUNT };
+
+/* Settings of the whole project. */
+enum { G_DTIME, G_DFB, G_DTONE, G_DPING, G_DWOB, G_DLEVEL,
+       G_RSIZE, G_RDAMP, G_RPRE, G_RWIDTH, G_RLOCUT, G_RLEVEL,
+       G_FILTER, G_DRIVE, G_COMP, G_DUCK, G_CRUSH, G_VOLUME,
+       G_BPM, G_SWING, G_STEPS, G_SCALE, G_ROOT, G_CLICK, G_COUNT };
+
+enum { F_NUM, F_PCT, F_SIGNED, F_SEMI, F_HZ, F_TIME, F_ENUM, F_PAN, F_DECAY };
+
+typedef struct { const char *name; int16_t min, max, def; uint8_t fmt; const char *const *names; const char *help; } ParamInfo;
+extern const ParamInfo PI[P_COUNT], GI[G_COUNT];
+
+typedef struct {
+    uint8_t on;                 /* 1 = play a note here                     */
+    uint8_t note;               /* MIDI note; 60 = a drum's normal pitch    */
+    uint8_t vel;                /* 1..127                                   */
+    uint8_t len;                /* synth, noise: length in steps            */
+    uint8_t slide;              /* synth: glide here from the last note     */
+    uint8_t prob;               /* chance to play, percent                  */
+    uint8_t ratch;              /* 1..4 quick repeats inside the step       */
+} Step;
+
+typedef struct { Step s[NTRK][NSTEP]; uint8_t len; } Pattern;
+
+typedef struct {
+    Pattern pat[NPAT];
+    int16_t p[NTRK][P_COUNT];
+    int16_t g[G_COUNT];
+    uint8_t mute[NTRK], solo[NTRK];
+    int8_t  song[NSONG];        /* pattern numbers, -1 = end                */
+    uint8_t songmode;
+    char    smp[NDRUM][256];    /* sample file of each drum track           */
+} Project;
+
+typedef struct { float *d; int frames, ch; float rate; } Sample;   /* rate: file rate / SR */
+
+typedef struct {                /* what the screen may look at / ask for    */
+    volatile int playing, pos, pat, songpos, queued;   /* queued: next pattern or -1 */
+    volatile float meter[NTRK], mL, mR;
+    volatile float sx, sy;      /* stick: DJ filter, delay throw / stutter  */
+    volatile float cx, cy;      /* stick: cutoff and resonance of track ltrk */
+    volatile float lx, ly;      /* stick: LFO depth and pitch of track ltrk */
+    volatile int ltrk;
+    volatile int scope_w; float scope[1024];
+} EngineView;
+
+extern Project PJ;
+extern EngineView EV;
+
+void eng_init(void);
+void eng_reset_fx(void);
+void eng_render(float *out, int frames);                 /* interleaved stereo */
+/* Hold the audio lock while calling these. */
+void eng_play(int songmode);
+void eng_stop(void);
+void eng_trigger(int track, int note, int vel, float seconds);
+void eng_set_sample(int slot, Sample s);                 /* 0-7, NDRUM = preview; frees the old one */
+void eng_preview(void);
+const Sample *eng_sample(int slot);
+float eng_song_seconds(void);
+
+void track_defaults(int t);
+int  track_has(int t, int p);
+int  scale_snap(int note, int dir);                      /* next allowed note */
+#endif

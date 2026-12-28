@@ -1,0 +1,67 @@
+# GROOVE-36
+
+A simple step sequencer for the R36S and other 640x480 handhelds: eight sample tracks, two synths, a noise channel, filters, LFOs, delay and reverb, and dice.
+
+![The step grid](docs/grid.png)
+
+| 303 settings | Dice |
+|---|---|
+| ![Sound screen](docs/sound.png) | ![Dice screen](docs/dice.png) |
+
+**Early version.** Built and tested with an emulated ARM processor; not yet confirmed on a real handheld.
+
+## Install
+
+1. Download `GROOVE-36-R36S.zip` from the Releases page and unzip it.
+2. Put the card in your computer and open the `roms/ports` folder.
+3. Copy `GROOVE-36.sh` and the `groove36` folder into it.
+4. Put the card back, refresh the games list, and open **Ports > GROOVE-36**.
+
+If nothing happens, look in `groove36/log.txt`.
+
+## Your own samples
+
+Copy WAV files into `ports/groove36/samples`. Folders are fine, and each one shows up as a kit on the KITS screen. Loading a folder as a kit matches kick, snare, hat and so on by file name. 8, 16, 24 and 32 bit files work, mono or stereo, at any rate, up to a minute each. MP3 does not work: convert to WAV first.
+
+## Buttons
+
+| | |
+|---|---|
+| L1 / R1 | previous / next screen |
+| START | play, stop (on the SONG screen: play the song from the cursor) |
+| D-pad, A | move, set a step; hold A and press the D-pad to change what is under the cursor |
+| B / X / Y | listen / step details, next preset or insert / mute or reset |
+| hold L2 | pads: the D-pad and A B X Y play sounds |
+| R2 | on GRID: record what you play on the pads |
+| L2 / R2 | on SOUND and KITS: previous / next track |
+| right stick | filter of this track: sideways cutoff, up and down resonance. Click to keep it |
+| left stick | whole mix: sideways filter, up echo, down stutter |
+| SELECT | help |
+| SELECT + left/right, up/down | pattern, track |
+| SELECT + A / B | copy / paste the pattern |
+| SELECT + X / Y | random pattern / random sound for this track |
+| SELECT + L2 / R2 | undo / clear the track |
+| SELECT + L1 / R1 | slower / faster |
+| SELECT + START, held | quit |
+
+DISK has settings to swap A/B and X/Y and to choose what each stick does.
+
+## The synth engines (SOUND, first knob)
+
+- **ANALOG**: two oscillators, sub, pulse width, arpeggio, 12 or 24 dB filter.
+- **SID**: Commodore 64 style: 12-bit waves, combined waves, ring modulation, sync, pulse sweeps, fast arpeggios, 6581 or 8580 flavour. An imitation written from the chip's published behaviour, not an emulator.
+- **303**: acid bass with accent and slide. Accents are steps with velocity 115 or more.
+- **BLEEP**: sweeps, hops, FM, warble, repeats and chaos. X rolls a new one.
+
+## Build
+
+`./build.sh` makes the ARM program (needs `pip install ziglang` and `libsdl2-dev`). On a Linux PC: `gcc -O3 -ffast-math src/*.c src/x0x/*.c -o groove36 $(sdl2-config --cflags --libs) -lm`, then `./groove36 --window`.
+
+| file | what it does |
+|---|---|
+| `src/engine.c` | makes all the sound |
+| `src/song.c` | presets, demos, dice, files |
+| `src/main.c` | screens and buttons |
+| `src/x0x/` | the 303 voice, from ReplicantX0X |
+
+Licence: GPL-3.0-or-later. See CREDITS.md.
