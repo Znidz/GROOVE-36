@@ -12,7 +12,11 @@ A simple step sequencer for the R36S and other 640x480 handhelds: eight sample t
 |---|---|---|
 | ![Glitch screen](docs/glitch.png) | ![Evolve screen](docs/evolve.png) | ![A sliced break](docs/break.png) |
 
-**Early version.** Version 1 runs on an R36S. Glitch, Evolve, Ambient and Break mode are newer and have only been tested on an emulated ARM processor so far.
+| The RAVE sounds and the arpeggiator |
+|---|
+| ![RAVE screen](docs/rave.png) |
+
+**Early version.** Version 1 runs on an R36S. Glitch, Evolve, Ambient, Break mode, the RAVE sounds and the arpeggiator are newer and have only been tested on an emulated ARM processor so far.
 
 ## Install
 
@@ -53,10 +57,21 @@ DISK has settings to swap A/B and X/Y and to choose what each stick does.
 
 ## The synth engines (SOUND, first knob)
 
-- **ANALOG**: two oscillators, sub, pulse width, arpeggio, 12 or 24 dB filter.
+- **ANALOG**: two oscillators, sub, pulse width, 12 or 24 dB filter.
 - **SID**: Commodore 64 style: 12-bit waves, combined waves, ring modulation, sync, pulse sweeps, fast arpeggios, 6581 or 8580 flavour. An imitation written from the chip's published behaviour, not an emulator.
 - **303**: acid bass with accent and slide. Accents are steps with velocity 115 or more.
 - **BLEEP**: sweeps, hops, FM, warble, repeats and chaos. X rolls a new one.
+- **RAVE**: an old sampler full of 1991. SOUND picks the crunchy piano, pluck, hoover, rave stab, Reese bass, house organ, orchestra hit, choir or dub siren. All are made from scratch when the program starts, so nothing is sampled from a record. CHORD plays a whole chord from one step, and DOUBLE adds octaves.
+
+## Arpeggiator
+
+Every synth engine has one, in the ARP row of the SOUND screen. It turns one long step into a run of notes in time with the beat.
+
+1. Set **ARP** to a chord. **IN KEY** and **IN KEY 7** always fit your song.
+2. Set **ARP RATE** to 1/16, or anything else but CHIP.
+3. On the GRID, place a step and make it long: hold A and press right. The run lasts as long as the step.
+
+**ARP ORDER** has up, down, up-down, zigzag, rolling, pedal and random. **OCTAVES** makes it climb, **SWELL** lets it rise and sink over eight bars, and repeats on a step make it run faster. **CHIP** is the very fast C64 kind. The dice know about all of it: **SELECT + X** writes long steps for an arpeggio and riffs for chords.
 
 ## Breaks
 
@@ -96,6 +111,7 @@ Eight effects, one lane each: retrigger, tape stop, reverse, shuffle, stretch, g
 | `src/engine.c` | makes all the sound |
 | `src/glitch.c` | the glitch lanes |
 | `src/evolve.c` | evolving patterns and ambient mode |
+| `src/oldskool.c` | the RAVE sounds. [X3 Wrapper](https://github.com/Znidz/X3-Wrapper) plays the same ones: keep this file the same in both |
 | `src/dsp.h` | small sound building blocks they share |
 | `src/song.c` | presets, demos, dice, files |
 | `src/main.c` | screens and buttons |

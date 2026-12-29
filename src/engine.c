@@ -1,5 +1,6 @@
 /* GROOVE-36 - engine.c : sequencer, sampler, synths, noise, filters, LFOs, effects. GPL-3.0-or-later. */
 #include "engine.h"
+#include "oldskool.h"
 #include "dsp.h"
 #include "x0x/rx_acid.h"         /* the 303 voice: ReplicantX0X by DanimanX, MIT licence */
 #include <math.h>
@@ -19,14 +20,18 @@ static const char *const nCol[]   = {"WHITE","PINK","BROWN","DIGITAL","METAL","D
 static const char *const nLr[]    = {"4 BARS","2 BARS","1 BAR","1/2","1/4","1/8 D","1/8","1/8 T","1/16","1/16 T","1/32",
                                      "0.1 HZ","0.2 HZ","0.5 HZ","1 HZ","2 HZ","4 HZ","6 HZ","10 HZ","20 HZ","50 HZ"};
 static const char *const nDt[]    = {"1/32","1/16 T","1/16","1/8 T","1/16 D","1/8","1/4 T","1/8 D","1/4","1/4 D","1/2"};
-static const char *const nEng[]   = {"ANALOG","SID","303","BLEEP"};
+static const char *const nEng[]   = {"ANALOG","SID","303","BLEEP","RAVE"};
+static const char *const nRav[]   = {"PIANO","PLUCK","HOOVER","RAVE STAB","REESE","ORGAN","ORCH HIT","CHOIR","DUB SIREN"};
 static const char *const nBw[]    = {"SINE","TRI","SQUARE","SAW"};
 static const char *const nAcw[]   = {"SAW","SQUARE"};
 static const char *const nDist[]  = {"OFF","RAT","TUBE","HARD","FUZZ","FOLD"};
 static const char *const nSid[]   = {"TRI","SAW","PULSE","NOISE","TRI+PUL","SAW+PUL","TRI+SAW"};
 static const char *const nMod[]   = {"OFF","RING","SYNC","BOTH"};
 static const char *const nChip[]  = {"6581","8580"};
-static const char *const nArp[]   = {"OFF","OCTAVE","FIFTH","MINOR","MAJOR","MINOR 7","MAJOR 7","SUS 4","DIM"};
+static const char *const nArp[]   = {"OFF","OCTAVE","FIFTH","MINOR","MAJOR","MINOR 7","MAJOR 7","SUS 4","DIM","IN KEY","IN KEY 7"};
+static const char *const nArr[]   = {"CHIP","1/32","1/16 T","1/16","1/8 T","1/8","1/4"};
+static const char *const nWay[]   = {"UP","DOWN","UP-DOWN","ZIGZAG","ROLLING","PEDAL","RANDOM"};
+static const char *const nDbl[]   = {"OFF","LOW","HIGH","BOTH"};
 static const char *const nSlc[]   = {"8","16","32"};
 static const char *const nBar[]   = {"AUTO","1 BAR","2 BARS","4 BARS","8 BARS"};
 static const char *const nFit[]   = {"PITCH","STRETCH","OFF"};
@@ -49,7 +54,7 @@ const ParamInfo PI[P_COUNT] = {
  [P_MIX]={"OSC MIX",0,127,64,F_PCT,0,"0 = ONLY OSC 1, 100 = ONLY OSC 2"}, [P_SUB]={"SUB",0,127,0,F_PCT,0,"A SINE WAVE ONE OCTAVE BELOW"},
  [P_PW]={"PULSE W",5,122,64,F_PCT,0,"WIDTH OF THE PULSE WAVE"}, [P_GLIDE]={"GLIDE",0,127,50,F_TIME,0,"SLIDE TIME, ON STEPS THAT HAVE SLIDE"},
  [P_COLOUR]={"COLOUR",0,5,0,F_ENUM,nCol,"KIND OF NOISE. DIGITAL AND METAL FOLLOW THE NOTE"},
- [P_ENGINE]={"ENGINE",0,3,0,F_ENUM,nEng,"ANALOG = TWO OSCILLATORS, SID = C64 CHIP, 303 = ACID, BLEEP = SILLY NOISES"},
+ [P_ENGINE]={"ENGINE",0,4,0,F_ENUM,nEng,"ANALOG = TWO OSCILLATORS, SID = C64, 303 = ACID, BLEEP = SILLY NOISES, RAVE = OLD SAMPLER"},
  [P_BWAVE]={"WAVE",0,3,0,F_ENUM,nBw,"THE BASIC TONE"}, [P_BSWEEP]={"SWEEP",-64,64,0,F_NUM,0,"PITCH STARTS THIS MANY SEMITONES AWAY AND SLIDES HOME"},
  [P_BSWTIME]={"SWEEP TIME",0,127,40,F_TIME,0,"HOW LONG THE SLIDE TAKES"}, [P_BJUMP]={"JUMP",-24,24,0,F_SEMI,0,"PITCH HOPS PART WAY THROUGH, LIKE PICKING UP A COIN"},
  [P_BJTIME]={"JUMP AT",0,127,40,F_TIME,0,"WHEN THE HOP HAPPENS"}, [P_BFM]={"FM",0,127,0,F_PCT,0,"ONE TONE SHAKES ANOTHER: FROM BELL TO ROBOT TO NOISE"},
@@ -65,8 +70,17 @@ const ParamInfo PI[P_COUNT] = {
  [P_HIT]={"NOISE HIT",0,6,0,F_NUM,0,"BURST OF NOISE AT THE START, IN 1/50 SECONDS. FOR SID DRUMS"},
  [P_PWM]={"PWM",0,127,0,F_PCT,0,"SWEEPS THE PULSE WIDTH: THE CLASSIC MOVING C64 SOUND"},
  [P_PWMRATE]={"PWM RATE",0,127,40,F_PCT,0,"SPEED OF THE PULSE WIDTH SWEEP"},
- [P_ARP]={"ARP",0,8,0,F_ENUM,nArp,"PLAYS A CHORD AS VERY FAST SINGLE NOTES"},
- [P_ARPSPD]={"ARP TIME",1,12,1,F_NUM,0,"1 = FASTEST (50 NOTES A SECOND), 12 = SLOW"},
+ [P_ARP]={"ARP",0,10,0,F_ENUM,nArp,"PLAYS A CHORD ONE NOTE AT A TIME. IN KEY = WHATEVER FITS YOUR SONG"},
+ [P_ARPSPD]={"ARP TIME",1,12,1,F_NUM,0,"ONLY FOR ARP RATE CHIP. 1 = FASTEST (50 NOTES A SECOND), 12 = SLOW"},
+ [P_RAVE]={"SOUND",0,8,0,F_ENUM,nRav,"THE SOUNDS OF 1991. RAVE STAB AND ORCH HIT ARE A WHOLE MINOR CHORD ON EVERY NOTE"},
+ [P_CHORD]={"CHORD",0,10,0,F_ENUM,nArp,"ONE STEP PLAYS A WHOLE CHORD. IN KEY = WHATEVER FITS YOUR SONG"},
+ [P_DOUBLE]={"DOUBLE",0,3,0,F_ENUM,nDbl,"ADDS THE SAME NOTE AN OCTAVE BELOW, ABOVE, OR BOTH: BIGGER"},
+ [P_WIDTH]={"WIDTH",0,127,64,F_PCT,0,"SPREADS THE NOTES BETWEEN LEFT AND RIGHT"},
+ [P_ARPRATE]={"ARP RATE",0,6,0,F_ENUM,nArr,"IN TIME WITH THE BEAT. USE LONG STEPS. CHIP = VERY FAST, LIKE A C64"},
+ [P_ARPWAY]={"ARP ORDER",0,6,0,F_ENUM,nWay,"WHICH WAY IT RUNS THROUGH THE NOTES"},
+ [P_ARPOCT]={"OCTAVES",1,4,1,F_NUM,0,"HOW FAR UP THE ARPEGGIO CLIMBS"},
+ [P_ARPGATE]={"ARP GATE",5,127,108,F_PCT,0,"LENGTH OF EACH NOTE. LOW = SHORT AND SPIKY"},
+ [P_ARPSWELL]={"SWELL",0,127,0,F_PCT,0,"THE ARPEGGIO RISES AND SINKS OVER EIGHT BARS"},
  [P_BRK]={"BREAK",0,1,0,F_ENUM,nOnOff,"CUTS A DRUM LOOP INTO SLICES. EACH STEP THEN PICKS A SLICE"},
  [P_SLICES]={"SLICES",0,2,1,F_ENUM,nSlc,"HOW MANY PIECES THE LOOP IS CUT INTO"},
  [P_BARS]={"LOOP LEN",0,4,0,F_ENUM,nBar,"HOW LONG THE LOOP IS. AUTO WORKS IT OUT. CHANGE IT IF THE SPEED IS WRONG"},
@@ -122,7 +136,7 @@ int track_has(int t, int p)
     if (t < NDRUM) return p <= P_CHOKE || (p >= P_BRK && p <= P_RUN);
     if (p == P_SUSTAIN || p == P_RELEASE) return 1;
     if (t == T_NOISE) return p == P_COLOUR || p == P_TUNE;
-    return (p >= P_OSC1 && p <= P_GLIDE) || (p >= P_ENGINE && p <= P_CHAOS);
+    return (p >= P_OSC1 && p <= P_GLIDE) || (p >= P_ENGINE && p <= P_ARPSWELL);
 }
 
 void track_defaults(int t) { defaults_to(PJ.p[t], t); }
@@ -164,9 +178,12 @@ typedef struct {
     uint32_t acc, acc2, nreg; int arp_t, arp_i, hit; float pwph;    /* SID and arpeggio */
     int bt; float br[4];         /* bleep: time since the start, and this note's luck */
     int rat_left, rat_gap, rat_t, rat_note, rat_vel, rat_gate;
+    int ck[4], ckn;              /* the chord in the key, for the fast arpeggio */
+    int ar_on, ar_i, ar_note, ar_vel, ar_div, ar_idle; double ar_left, ar_t, ar_at;      /* the arpeggiator: samples left, samples to its next note, steps since it began */
 } Voice;
 static Voice V[NTRK + NPREV];
 static rx_acid_voice acid[2];    /* one for each synth track */
+#define ISOS(t) (((t) == T_SYN1 || (t) == T_SYN2) && TP[t][P_ENGINE] == E_RAVE)      /* oldskool.c */
 #define IS303(t) (((t) == T_SYN1 || (t) == T_SYN2) && TP[t][P_ENGINE] == 2)
 static Sample smp[NDRUM + NPREV];
 static float duck;
@@ -179,6 +196,30 @@ int brk_slices(int t) { return 8 << PJ.p[t][P_SLICES]; }
 static float brk_beats(int t) { static const float b[5] = { 0, 4, 8, 16, 32 }; const int k = PJ.p[t][P_BARS]; return k ? b[k] : smp[t].beats > 0 ? smp[t].beats : 4; }
 float brk_steps(int t) { return brk_beats(t) * 4; }
 void eng_cut(int t, int cut, int rev) { V[t].cut = cut; V[t].rev = rev; }
+
+const int8_t arps[11][4] = { {0}, {0,12}, {0,7,12}, {0,3,7}, {0,4,7}, {0,3,7,10}, {0,4,7,11}, {0,5,7}, {0,3,6}, {0}, {0} };      /* the last two follow the key: chord_of */
+const uint8_t arpn[11] = { 1, 2, 3, 3, 3, 4, 4, 3, 3, 1, 1 };
+
+int chord_of(int t, int kind, int note, int *o)                /* in the key: every other note of the scale, from this one */
+{
+    (void)t; if (kind < ARP_KEY) { for (int i = 0; i < arpn[kind]; i++) o[i] = note + arps[kind][i]; return arpn[kind]; }
+    int root; const int sc = evo_key(&root), n = kind == ARP_KEY ? 3 : 4; o[0] = note;
+    for (int i = 1; i < n; i++) o[i] = snap_key(sc, root, snap_key(sc, root, o[i - 1] + 1, 1) + 1, 1);
+    return n;
+}
+/* The order of the arpeggio: which of len notes comes at place n. of = notes in the chord. The orders are X3 Wrapper's. */
+static int arp_order(int way, unsigned n, int of, int oct)
+{
+    static const int8_t zig[4] = { 0, 2, 1, 3 }, roll[8] = { 0, 1, 2, 0, 1, 2, 0, 3 }; const int len = of * oct;
+    switch (way) {
+    case 1: return len - 1 - n % len;
+    case 2: { if (len < 2) return 0; const int m = n % (2 * len - 2); return m < len ? m : 2 * len - 2 - m; }
+    case 3: if (of < 4) { const int m = n % len; return m % 2 ? (m + 1 < len ? m + 1 : m) : m ? m - 1 : 0; } return zig[n % 4] + 4 * (n / 4 % oct);
+    case 4: if (of < 4) { const int a = n / 4 % oct * of, m = n % 4; return a + (m == 3 ? 0 : m % of); } return roll[n % 8] + 4 * (n / 8 % oct);
+    case 5: return n % 2 ? 0 : n / 2 % len;
+    case 6: return rnd() % len;
+    default: return n % len; }
+}
 
 static void voice_start(int t, int note, int vel, int gate, int slide)
 {
@@ -199,7 +240,15 @@ static void voice_start(int t, int note, int vel, int gate, int slide)
         if (t == 0) duck = 1;
         v->gate = -1;
     } else {
-        v->gate = gate; v->target = note;
+        if (ISOS(t)) {                                         /* a step can be a whole chord, and notes ring on over each other */
+            const int16_t *p = TP[t]; const int b = t - T_SYN1, in = p[P_RAVE]; int c[4], n = chord_of(t, p[P_ARP] ? 0 : p[P_CHORD], note, c); const float w = p[P_WIDTH] / 64.f, x = vel / 127.f;
+            if (p[P_ARP]) os_bus_note(b, in, note, x, (v->ar_on ? v->ar_i % 2 ? .45f : -.45f : 0) * w, gate);
+            else for (int i = 0; i < n; i++) os_bus_note(b, in, c[i], x * (i == n - 1 ? 1 : .86f), n > 1 ? clampf((i * .12f - .18f) * w, -.9f, .9f) : 0, gate);
+            if (p[P_DOUBLE] & 1) os_bus_note(b, in, note - 12, x * .9f, clampf(-.15f * w, -.9f, .9f), gate * 1.3f);
+            if (p[P_DOUBLE] & 2) os_bus_note(b, in, c[n - 1] + 12, x * .72f, clampf(.2f * w, -.9f, .9f), gate);
+            v->note = v->target = note; v->gate = -1; v->on = 1; v->stage = 1; v->fenv = v->vel = 1; v->arp_t = v->arp_i = 0; if (p[P_ARP] >= ARP_KEY) v->ckn = chord_of(t, p[P_ARP], note, v->ck); return; }
+        if (t != T_NOISE) os_bus_clear(t - T_SYN1);
+        v->gate = gate; v->target = note; if (p[P_ARP] >= ARP_KEY) v->ckn = chord_of(t, p[P_ARP], note, v->ck);
         if (IS303(t)) { rx_acid_voice *a = &acid[t - T_SYN1];
             if (!(slide && v->on && v->stage < 2)) rx_acid_all_notes_off(a);
             rx_acid_note_on(a, note, vel >= ACCENT_VEL ? 127 : 80);
@@ -211,7 +260,43 @@ static void voice_start(int t, int note, int vel, int gate, int slide)
     if (t < NDRUM || t == NTRK) v->env = 0;
 }
 
-void eng_trigger(int t, int note, int vel, float sec) { voice_start(t, note, vel, (int)(sec * SR), 0); }
+/* ---- the arpeggiator: one long step becomes a run of notes in time with the beat */
+static const float arp_steps[7] = { 0, .5f, 2/3.f, 1, 4/3.f, 2, 4 };
+static int arp_synced(int t) { return (t == T_SYN1 || t == T_SYN2) && TP[t][P_ARP] && TP[t][P_ARPRATE]; }
+static double swung(double x)                                  /* where step x lies, in samples: every second step comes late */
+{
+    const double sw = PJ.g[G_SWING] / 100. * .66, two = floor(x / 2), m = x - two * 2; return (two * 2 + (m < 1 ? m * (1 + sw) : 1 + sw + (m - 1) * (1 - sw))) * SR * 15. / PJ.g[G_BPM];
+}
+static double arp_span(int t, double from, double len) { const int r = TP[t][P_ARPRATE]; return r == 2 || r == 4 ? len * SR * 15. / PJ.g[G_BPM] : swung(from + len) - swung(from); }
+static void arp_play(int t, int slide)
+{
+    Voice *v = &V[t]; const int16_t *p = TP[t]; int c[4]; const int of = chord_of(t, p[P_ARP], v->ar_note, c), k = arp_order(p[P_ARPWAY], v->ar_i, of, p[P_ARPOCT]);
+    int note = c[k % of] + 12 * (k / of); while (note > 98) note -= 12;
+    const double len = arp_steps[p[P_ARPRATE]] / v->ar_div, gap = arp_span(t, v->ar_at, len);
+    static float swell[2]; float *s = &swell[t - T_SYN1]; if ((*s += len / 128) >= 1) *s -= 1;                                  /* eight bars: up and down again */
+    const float down = p[P_ARPSWELL] / 127.f * .58f * (.5f + .5f * cosf(2 * PI_F * *s)), beat = fmod(v->ar_at + .01, 4) < .02 ? 12 : 0; const int vel = clampf((v->ar_vel + beat) * (1 - down), 1, 127);
+    voice_start(t, note, v->ar_vel < ACCENT_VEL && vel >= ACCENT_VEL ? ACCENT_VEL - 1 : vel, gap * p[P_ARPGATE] / 127, slide);
+    v->ar_at += len; v->ar_t += gap; v->ar_i++;
+}
+static void arp_begin(int t, int note, int vel, double len, int at, int slide, int div)
+{
+    Voice *v = &V[t]; const int on = (v->ar_on ? v->ar_left < 64 : v->ar_idle < 64) && v->ar_note == note;       /* straight on from the same note: the run carries on */
+    if (!on) v->ar_i = 0;
+    v->ar_on = 1; v->ar_note = note; v->ar_vel = vel; v->ar_div = div; v->ar_left = len; v->ar_t = 0; v->ar_at = at; arp_play(t, slide);
+}
+static void arp_run(int t, int n)
+{
+    Voice *v = &V[t]; if (!v->ar_on) { if (v->ar_idle < SR) v->ar_idle += n; return; }
+    v->ar_t -= n; v->ar_left -= n;
+    if (v->ar_left < 1 || !arp_synced(t)) { v->ar_on = 0; v->ar_idle = 0; return; }
+    if (v->ar_t < 1 && v->ar_left > 64) arp_play(t, 0);
+}
+
+void eng_trigger(int t, int note, int vel, float sec)
+{
+    if (t < NTRK && arp_synced(t)) { const float s = SR * 120.f / PJ.g[G_BPM]; arp_begin(t, note, vel, s, 0, 0, 1); return; }      /* long enough to hear it run */
+    voice_start(t, note, vel, (int)(sec * SR), 0);
+}
 void eng_preview(void) { V[NTRK].on = 0; voice_start(NTRK, 60, 110, 0, 0); }
 
 static const float lfo_beats[11] = { 16, 8, 4, 2, 1, .75f, .5f, 1/3.f, .25f, 1/6.f, .125f };
@@ -266,8 +351,6 @@ static void sid_render(Voice *v, const int16_t *p, float *L, int n, float note, 
         const float y = s * (w >= 4 ? .22f : .13f); v->nb[0] += (y - v->nb[0]) * .002f; L[i] = y - v->nb[0];   /* keep it centred */
     }
 }
-const int8_t arps[9][4] = { {0}, {0,12}, {0,7,12}, {0,3,7}, {0,4,7}, {0,3,7,10}, {0,4,7,11}, {0,5,7}, {0,3,6} };
-const uint8_t arpn[9] = { 1, 2, 3, 3, 3, 4, 4, 3, 3 };
 
 /* ---- the bleep and bloop engine: one tone that sweeps, hops, warbles and repeats, with a second tone for FM */
 static void bleep_render(Voice *v, const int16_t *p, float *L, int n, float note)
@@ -328,8 +411,9 @@ static void voice_render(int t, float *L, float *R, int n)     /* adds nothing: 
 
     int stereo = 0;
     float env[CH];
-    const int a303 = !prev && IS303(t);
-    if (a303) { if (v->gate >= 0 && (v->gate -= n) < 0) { rx_acid_all_notes_off(&acid[t - T_SYN1]); v->stage = 2; }
+    const int a303 = !prev && IS303(t), os = !prev && ISOS(t);
+    if (os) { if (v->stage >= 2) { os_bus_off(t - T_SYN1); v->stage = 1; } for (int i = 0; i < n; i++) env[i] = 1; }       /* each of its notes has an envelope of its own */
+    else if (a303) { if (v->gate >= 0 && (v->gate -= n) < 0) { rx_acid_all_notes_off(&acid[t - T_SYN1]); v->stage = 2; }
         if (v->stage == 2 && acid[t - T_SYN1].gate) rx_acid_all_notes_off(&acid[t - T_SYN1]);
         for (int i = 0; i < n; i++) env[i] = 1; }
     else for (int i = 0; i < n; i++) {
@@ -339,7 +423,7 @@ static void voice_render(int t, float *L, float *R, int n)     /* adds nothing: 
         else v->env *= v->stage == 2 ? rel : fade;
         env[i] = v->env;
     }
-    if (a303) { if (!rx_acid_is_active(&acid[t - T_SYN1])) v->on = 0; }
+    if (os) ; else if (a303) { if (!rx_acid_is_active(&acid[t - T_SYN1])) v->on = 0; }
     else if (v->env < .0002f && v->stage > 0) v->on = 0;
 
     if (drum) {                                                /* sampler */
@@ -395,15 +479,20 @@ static void voice_render(int t, float *L, float *R, int n)     /* adds nothing: 
     } else {                                                   /* synth: two oscillators and a sub */
         const float gl = p[P_GLIDE] ? expf(-(float)n / (time_of(p[P_GLIDE]) * .4f * SR)) : 0;
         v->note = v->target + (v->note - v->target) * gl;
-        if (p[P_ARP] && (v->arp_t += n) >= p[P_ARPSPD] * (SR / 50)) { v->arp_t -= p[P_ARPSPD] * (SR / 50); v->arp_i = (v->arp_i + 1) % arpn[p[P_ARP]]; }
-        const float nt = v->note + lpit + bend + arps[p[P_ARP]][v->arp_i % arpn[p[P_ARP]]], det = p[P_DETUNE] / 127.f * .35f;
+        float up = 0; if (p[P_ARP] && !p[P_ARPRATE]) {         /* the fast one, all inside one note */
+            if ((v->arp_t += n) >= p[P_ARPSPD] * (SR / 50)) { v->arp_t -= p[P_ARPSPD] * (SR / 50); v->arp_i++; if (p[P_ARPWAY] == 6) v->arp_i = rnd() % 64; }
+            const int key = p[P_ARP] >= ARP_KEY && v->ckn, of = key ? v->ckn : arpn[p[P_ARP]], k = arp_order(p[P_ARPWAY] == 6 ? 0 : p[P_ARPWAY], v->arp_i, of, p[P_ARPOCT]); up = (key ? v->ck[k % of] - v->ck[0] : arps[p[P_ARP]][k % of]) + 12 * (k / of); }
+        const float nt = v->note + lpit + bend + up, det = p[P_DETUNE] / 127.f * .35f;
         const float d1 = clampf(440 * powf(2, (nt - det - 69) / 12) / SR, 0, .45f);
         const float d2 = clampf(440 * powf(2, (nt + det + p[P_INTERVAL] - 69) / 12) / SR, 0, .45f);
         const float d3 = clampf(440 * powf(2, (nt - 81) / 12) / SR, 0, .45f);
         const float m2 = p[P_MIX] / 127.f, m1 = 1 - m2, ms = p[P_SUB] / 127.f * .8f;
         v->pwph += n * (.05f + p[P_PWMRATE] * p[P_PWMRATE] * .0006f) / SR; if (v->pwph >= 1) v->pwph -= 1;
         const float pw = clampf(p[P_PW] / 127.f + lpw + (2 * fabsf(2 * v->pwph - 1) - 1) * p[P_PWM] / 127.f * .45f, .04f, .96f);
-        if (a303) { rx_acid_voice *a = &acid[t - T_SYN1]; rx_acid_patch q = {{0}};
+        if (os) { const OsEnv e = { att, dec, sus, rel }; stereo = 1;
+            if (!os_bus_render(t - T_SYN1, L, R, n, &e, powf(2, (nt - v->note) / 12))) v->on = 0;
+            for (int i = 0; i < n; i++) { L[i] *= .4355f; R[i] *= .4355f; } }                       /* LEVEL 76% is as loud as in X3 Wrapper */
+        else if (a303) { rx_acid_voice *a = &acid[t - T_SYN1]; rx_acid_patch q = {{0}};
             q.p[RX_AP_WAVE] = p[P_ACWAVE]; q.p[RX_AP_TUNE] = 12; q.p[RX_AP_RESO] = clampf(p[P_RESO] + (stick ? EV.cy * 90 : 0), 0, 127); q.p[RX_AP_ENVMOD] = p[P_FENV] < 0 ? 0 : p[P_FENV] * 127 / 64;
             q.p[RX_AP_DECAY] = p[P_FDECAY]; q.p[RX_AP_ACCENT] = p[P_ACCENT]; q.p[RX_AP_DIST] = p[P_DIST]; q.p[RX_AP_DRIVE] = p[P_DRIVE]; q.p[RX_AP_TONE] = 76; q.p[RX_AP_DMIX] = 108;
             rx_acid_apply_patch(a, &q);
@@ -469,7 +558,7 @@ static float st_buf[2][SR]; static int st_w, st_len, st_pos;   /* stutter */
 void eng_reset_fx(void)
 {
     glitch_clear();
-    for (int t = 0; t < NTRK + NPREV; t++) { V[t].on = V[t].rat_left = 0; V[t].res[0] = V[t].res[1] = 0; }      /* notes still ringing stop as well */
+    for (int t = 0; t < NTRK + NPREV; t++) { V[t].on = V[t].rat_left = 0; V[t].res[0] = V[t].res[1] = 0; V[t].ar_on = 0; V[t].ar_idle = SR; }  os_bus_clear(0); os_bus_clear(1);      /* notes still ringing stop as well */
     memset(dl, 0, sizeof dl); memset(cb, 0, sizeof cb); memset(cs, 0, sizeof cs); memset(ab, 0, sizeof ab);
     memset(pre, 0, sizeof pre); memset(mf, 0, sizeof mf); dlp[0] = dlp[1] = rhp[0] = rhp[1] = menv = duck = 0;
 }
@@ -585,7 +674,7 @@ void eng_play(int songmode)
 void eng_stop(void)
 {
     EV.playing = 0; EV.pos = 0; EV.queued = -1; glitch_reset();
-    for (int t = 0; t < NTRK; t++) { V[t].rat_left = 0; if (V[t].on && V[t].stage < 2) V[t].stage = t < NDRUM ? 3 : 2; }
+    for (int t = 0; t < NTRK; t++) { V[t].rat_left = 0; V[t].ar_on = 0; V[t].ar_idle = SR; if (V[t].on && V[t].stage < 2) V[t].stage = t < NDRUM ? 3 : 2; }
 }
 
 static int audible(int t);
@@ -620,6 +709,8 @@ static void do_step(void)
         const int rat = s->ratch < 1 ? 1 : s->ratch;
         /* does the next note slide in? then hold this one until it comes */
         int hold = 0; if (t >= NDRUM) { const int e = cur + s->len; if (e < len && eng_cell(EV.pat, t, e)->on && eng_cell(EV.pat, t, e)->slide) hold = 1; }
+        if (arp_synced(t)) { V[t].rat_left = 0; arp_begin(t, s->note, s->vel, arp_span(t, cur, s->len), cur, s->slide, rat); continue; }
+        V[t].ar_on = 0;
         const int gate = rat > 1 ? sl / rat * .6f : sl * (s->len - (hold ? -.6f : .3f));
         voice_start(t, s->note, s->vel, gate, s->slide);
         V[t].rat_left = rat - 1; V[t].rat_gap = V[t].rat_t = sl / rat; V[t].rat_note = s->note; V[t].rat_vel = s->vel; V[t].rat_gate = gate;
@@ -630,6 +721,7 @@ void eng_render(float *out, int frames)
 {
     while (frames > 0) {
         int n = frames > CH ? CH : frames;
+        if (!PJ.g[G_EVON] && !PJ.g[G_AMB]) TP = PJ.p;          /* before the step: it must not start with what evolve left behind */
         if (EV.playing) {
             if (next_step < 1) {
                 do_step();
@@ -639,6 +731,7 @@ void eng_render(float *out, int frames)
             if (next_step >= 1 && n > (int)next_step) n = (int)next_step;
         }
         for (int t = 0; t < NTRK; t++) if (V[t].rat_left && V[t].rat_t > 0 && n > V[t].rat_t) n = V[t].rat_t;
+        for (int t = T_SYN1; t <= T_SYN2; t++) if (V[t].ar_on && V[t].ar_t >= 1 && n > (int)V[t].ar_t) n = (int)V[t].ar_t;
         if (PJ.g[G_EVON] || PJ.g[G_AMB]) { evo_params(live_p); TP = live_p; } else TP = PJ.p;
         float mL[CH] = {0}, mR[CH] = {0}, sd[CH] = {0}, sr[CH] = {0}, L[CH], R[CH];
         /* tracks that get glitched are mixed on a bus of their own first */
@@ -660,6 +753,7 @@ void eng_render(float *out, int frames)
             }
             EV.meter[t] = fmaxf(pk, EV.meter[t] * .9985f);
             if (v->rat_left) { v->rat_t -= n; if (v->rat_t <= 0) { v->rat_left--; v->rat_t += v->rat_gap; voice_start(t, v->rat_note, v->rat_vel * .85f, v->rat_gate, 0); } }
+            if (t == T_SYN1 || t == T_SYN2) arp_run(t, n);
         }
         if (PJ.g[G_AMB]) { const int gb = gon && gto; amb_render(gb ? bL : mL, gb ? bR : mR, gb ? br : sr, n); }
         if (gon) {

@@ -25,6 +25,7 @@ enum { P_TUNE, P_START, P_REVERSE, P_CHOKE,
        P_OSC1, P_OSC2, P_INTERVAL, P_DETUNE, P_MIX, P_SUB, P_PW, P_GLIDE, P_COLOUR,
        P_ENGINE, P_SIDWAVE, P_SIDMOD, P_CHIP, P_HIT, P_PWM, P_PWMRATE, P_ARP, P_ARPSPD, P_ACWAVE, P_ACCENT, P_DIST,
        P_BWAVE, P_BSWEEP, P_BSWTIME, P_BJUMP, P_BJTIME, P_BFM, P_BRATIO, P_BWARB, P_BWSPD, P_BREP, P_CHAOS,
+       P_RAVE, P_CHORD, P_DOUBLE, P_WIDTH, P_ARPRATE, P_ARPWAY, P_ARPOCT, P_ARPGATE, P_ARPSWELL,
        P_BRK, P_SLICES, P_BARS, P_FIT, P_RUN,
        P_ATTACK, P_DECAY, P_SUSTAIN, P_RELEASE,
        P_VCF, P_CUTOFF, P_RESO, P_FENV, P_FDECAY, P_DRIVE, P_CRUSH,
@@ -132,6 +133,7 @@ void evo_step(int step);
 const Step *eng_cell(int pat, int t, int k);             /* the step as it sounds now */
 int  evo_changes(int pat);
 int  evo_key(int *root);                                 /* the key changes are made in: returns the scale, sets the root */
+int  key_fits(int t, int note);                          /* does all that this synth plays on the note fit the key? */
 int  evo_key_guessed(void);                              /* 1 = worked out from the notes, not from the setting */
 int  key_near(int note);                                 /* the closest note in that key */
 void evo_keep(void);                                     /* write the changes into the song */
@@ -140,7 +142,10 @@ void amb_new(uint32_t seed);
 void amb_step(void);
 void amb_render(float *L, float *R, float *rev, int n);
 /* engine.c, for the two files above */
-extern const int8_t arps[9][4]; extern const uint8_t arpn[9];
+#define E_RAVE  4                                         /* the engine that plays oldskool.c */
+#define ARP_KEY 9                                         /* from here on, chords made of notes of the key */
+extern const int8_t arps[11][4]; extern const uint8_t arpn[11];
+int  chord_of(int t, int kind, int note, int *out);      /* the notes of a chord on this note; returns how many */
 void eng_voice(int t, int note, int vel, int gate, int slide);
 int  eng_audible(int t);
 float eng_step_len(void);

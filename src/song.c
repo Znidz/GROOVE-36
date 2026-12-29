@@ -1,5 +1,6 @@
 /* GROOVE-36 - song.c : presets, demo songs, dice, sample and project files. GPL-3.0-or-later. */
 #include "song.h"
+#include "oldskool.h"
 #include <ctype.h>
 #include <dirent.h>
 #include <math.h>
@@ -42,6 +43,7 @@ typedef struct { const char *name; int16_t v[60]; } Preset;
 #define VCF(t,c,q,e,d) P_VCF,t,P_CUTOFF,c,P_RESO,q,P_FENV,e,P_FDECAY,d
 #define LFO(w,r,d,to) P_LWAVE,w,P_LRATE,r,P_LDEPTH,d,P_LDEST,to
 #define A303(w,c,q,e,d,a) P_ENGINE,2,P_ACWAVE,w,P_CUTOFF,c,P_RESO,q,P_FENV,e,P_FDECAY,d,P_ACCENT,a
+#define RAVE(s) P_ENGINE,E_RAVE,P_RAVE,s,P_VCF,0,P_LEVEL,96      /* as loud as in X3 Wrapper */
 #define SID(w,m,c) P_ENGINE,1,P_SIDWAVE,w,P_SIDMOD,m,P_CHIP,c
 static const Preset synth_pre[] = {
  {"303 SAW",   {A303(0,62,100,42,50,95),P_DIST,1,P_DRIVE,38,P_LEVEL,86,END}},
@@ -66,6 +68,20 @@ static const Preset synth_pre[] = {
  {"303 SCREAM",{A303(0,74,122,50,80,120),P_DIST,3,P_DRIVE,70,P_DELAY,35,P_LEVEL,76,END}},
  {"BLEEP",     {P_ENGINE,3,P_BWAVE,0,P_BSWEEP,12,P_BSWTIME,25, ENV(0,42,0,25), P_VCF,0,P_DELAY,45,END}},
  {"BLOOP",     {P_ENGINE,3,P_BWAVE,0,P_BSWEEP,-24,P_BSWTIME,45, ENV(0,56,0,30), P_VCF,0,P_REVERB,40,END}},
+ /* X3 Wrapper picks presets by number: add new ones at the end */
+ {"CRUNCH PIANO",{RAVE(OS_PIANO), ENV(0,127,127,29),P_DELAY,20,P_REVERB,38,END}},
+ {"RAVE PIANO",{RAVE(OS_PIANO),P_CHORD,10,P_DOUBLE,3, ENV(0,127,127,29),P_DELAY,20,P_REVERB,38,END}},
+ {"RAVE ARP",  {RAVE(OS_ARP),P_ARP,10,P_ARPRATE,3,P_ARPWAY,2,P_ARPOCT,2,P_ARPSWELL,127, ENV(0,127,127,29),P_DELAY,53,P_REVERB,28,END}},
+ {"PIANO ARP", {RAVE(OS_PIANO),P_ARP,10,P_ARPRATE,3,P_ARPWAY,4,P_ARPOCT,2,P_ARPGATE,127, ENV(0,127,127,45),P_DELAY,40,P_REVERB,50,END}},
+ {"BIG HOOVER",{RAVE(OS_HOOVER),P_DOUBLE,1, ENV(0,127,127,45),P_DELAY,30,P_REVERB,42,P_LEVEL,92,END}},
+ {"RAVE STAB", {RAVE(OS_STAB), ENV(0,127,127,45),P_DELAY,42,P_REVERB,34,END}},
+ {"REESE BASS",{RAVE(OS_REESE), ENV(8,127,127,38),P_REVERB,8,P_LEVEL,96,END}},
+ {"HOUSE ORGAN",{RAVE(OS_ORGAN),P_CHORD,10, ENV(0,127,127,32),P_DELAY,18,P_REVERB,24,P_LEVEL,88,END}},
+ {"ORGAN BASS",{RAVE(OS_ORGAN), ENV(0,60,70,25),P_LEVEL,104,END}},
+ {"ORCH HIT",  {RAVE(OS_HIT), ENV(0,127,127,70),P_DELAY,20,P_REVERB,50,END}},
+ {"CHOIR AAH", {RAVE(OS_CHOIR),P_CHORD,9,P_WIDTH,127, ENV(45,127,127,80),P_DELAY,32,P_REVERB,90,P_LEVEL,92,END}},
+ {"DUB SIREN", {RAVE(OS_SIREN), ENV(10,127,127,40),P_DELAY,115,P_REVERB,40,P_LEVEL,84,END}},
+ {"MELLOW LEAD",{P_OSC1,0,P_OSC2,0,P_INTERVAL,7,P_DETUNE,30, ENV(10,60,0,40), VCF(2,70,18,30,50),P_DELAY,60,P_REVERB,40,END}},
 };
 static const Preset noise_pre[] = {
  {"NOISE HAT",  {P_COLOUR,0, ENV(0,30,0,20), VCF(4,104,20,0,40),P_LEVEL,66,END}},
@@ -86,6 +102,7 @@ static const Preset *pre_of(int t, int *n)
 }
 int preset_count(int t) { int n; pre_of(t, &n); return n; }
 const char *preset_name(int t, int i) { int n; const Preset *p = pre_of(t, &n); return n ? p[i % n].name : "DEFAULT"; }
+static int preset_find(const char *name) { for (int i = 0; i < COUNT(synth_pre); i++) if (!strcmp(synth_pre[i].name, name)) return i; return 0; }
 void preset_to(int16_t *q, int t, int i)
 {
     int n; const Preset *p = pre_of(t, &n);
@@ -100,8 +117,19 @@ void preset_apply(int t, int i)
     if (t < NDRUM) for (int p = P_BRK; p <= P_RUN; p++) PJ.p[t][p] = old[p];     /* a break stays a break */
 }
 
+int preset_next(int t, int i)
+{
+    const int n = preset_count(t); if (!n) return 0; if (t == T_NOISE) return (i + 1) % n;
+    int16_t q[P_COUNT]; const int e = PJ.p[t][P_ENGINE]; preset_to(q, t, i);
+    if (q[P_ENGINE] != e) { for (int k = 0; k < n; k++) { preset_to(q, t, k); if (q[P_ENGINE] == e) return k; } }        /* the engine was changed by hand: start with its own */
+    /* bleeps come last, because there X rolls a new one instead of going on */
+    for (int k = i + 1; k < n; k++) { preset_to(q, t, k); if (q[P_ENGINE] != 3) return k; }
+    for (int k = 0; k < n; k++) { preset_to(q, t, k); if (q[P_ENGINE] == 3) return k; }
+    return 0;
+}
+
 /* ------------------------------------------------------------------ demo songs */
-const char *const demo_name[NDEMO] = { "DEMO: 909 ACID", "DEMO: 808 ELECTRO", "DEMO: LINN POP", "DEMO: SID CHIP", "DEMO: BLEEP BLOOP", "DEMO: GLITCH FUNK", "DEMO: AMBIENT DRIFT", "DEMO: JUNGLE" };
+const char *const demo_name[NDEMO] = { "DEMO: 909 ACID", "DEMO: 808 ELECTRO", "DEMO: LINN POP", "DEMO: SID CHIP", "DEMO: BLEEP BLOOP", "DEMO: GLITCH FUNK", "DEMO: AMBIENT DRIFT", "DEMO: JUNGLE", "DEMO: PIANO RAVE", "DEMO: DARKSIDE" };
 
 /* x = hit, X = loud, o = soft, 2-4 = quick repeats, ? = plays half the time */
 static void row(int p, int t, const char *s)
@@ -128,6 +156,12 @@ static void tune(int p, int t, const char *s)
         if (*s == 's') { k->slide = 1; s++; } if (*s == '!') { k->vel = 125; s++; } }
 }
 static void gl(int p, int l, const char *s) { int a, n, u; while (sscanf(s, " %d+%d%n", &a, &n, &u) == 2) { PJ.pat[p].gl[l][a] = n; s += u; } }
+/* a piano riff: x = the chord, o = the chord softer. Each lasts until the next, but no longer than hold steps */
+static void riff(int p, int t, int from, const char *s, int note, int hold)
+{
+    for (int i = 0; s[i]; i++) if (s[i] != '.') { Step *k = &PJ.pat[p].s[t][from + i]; step_default(t, k); k->on = 1; k->note = note; k->vel = s[i] == 'x' ? 108 : 92; int n = 1; while (s[i + n] == '.' && n < hold) n++; k->len = n; }
+}
+static const char *const riffs[5] = { "x..o..x..o..x.o.", "x....o..x....o.o", "x..o..x...o...x.", "..x...x...x...x.", "x..o....x..o..o." };      /* the rhythms of X3 Wrapper's piano */
 static void copy(int a, int b) { PJ.pat[b] = PJ.pat[a]; }
 static void song(const char *s) { int i = 0, n, u; while (i < NSONG && sscanf(s, "%d%n", &n, &u) == 1) { PJ.song[i++] = n - 1; s += u; } }
 
@@ -175,6 +209,30 @@ void project_demo(int n)
         copy(1,4); for (int i = 0; i < NSTEP; i++) step_default(0, &PJ.pat[4].s[0][i]); chop(4,1,"0:1 6:3 8:5 12:7 16:9 20:11 22:3x2 24:13 28:16x3"); tune(4,T_SYN2,"0:64+8 8:62+8 16:60+16");
         copy(2,5); chop(5,1,"0:1 8:5 16:9 24:13"); PJ.p[1][P_VCF] = 0;
         song("1 1 2 3 2 4 5 5 3 4 6 6 2 3 5 4");
+    } else if (n == 8) {                                       /* the two instruments shared with X3 Wrapper */
+        g[G_BPM] = 138; g[G_VOLUME] = 84; g[G_ROOT] = 9; g[G_DUCK] = 25; g[G_DTIME] = 7; g[G_RSIZE] = 90; load_kit("kits/909");
+        load_sample(1, "kits/JUNGLE BREAKS/ROLLER 165 BPM.wav"); PJ.p[1][P_BRK] = 1; PJ.p[1][P_LEVEL] = 88; PJ.p[1][P_REVERB] = 12; PJ.p[2][P_REVERB] = 45;
+        preset_apply(T_SYN1, preset_find("RAVE PIANO")); preset_apply(T_SYN2, preset_find("RAVE ARP")); preset_apply(T_NOISE, 2); PJ.p[T_NOISE][P_LEVEL] = 70; PJ.p[T_SYN2][P_LEVEL] = 100;
+        static const uint8_t ch[4] = { 57, 53, 60, 55 }; for (int i = 0; i < 6; i++) PJ.pat[i].len = 4;      /* A minor, F, C, G */
+        for (int b = 0; b < 4; b++) { char q[40]; riff(0, T_SYN1, b * 16, riffs[0], ch[b], 2); snprintf(q, sizeof q, "%d:%d+16", b * 16, ch[b]); tune(1, T_SYN2, q); }
+        for (int b = 0; b < 4; b++) riff(1, T_SYN1, b * 16, "x...............", ch[b], 14);
+        row(1,0,"X...X...X...X...X...X...X...X...X...X...X...X...X...X...X...X.xx"); row(1,5,"..x...x...x...x...x...x...x...x...x...x...x...x...x...x...x...x.");
+        copy(1,2); for (int b = 0; b < 4; b++) riff(2, T_SYN1, b * 16, riffs[0], ch[b], 2); row(2,2,"....x.......x.......x.......x.......x.......x.......x.......x.xx"); chop(2,1,"0:1 16:9 32:1 44:3x2 48:9 58:3 60:15x3");
+        copy(2,3); for (int i = 0; i < NSTEP; i++) step_default(T_SYN2, &PJ.pat[3].s[T_SYN2][i]); for (int b = 0; b < 4; b++) riff(3, T_SYN1, b * 16, riffs[b % 2 ? 1 : 2], ch[b], 3);
+        copy(0,4); tune(4,T_NOISE,"0:60+63"); row(4,2,"................................x...x...x...x...x.x.x.x.xxxx2233");
+        copy(1,5); chop(5,1,"0:1 16:9 32:1 48:9"); for (int b = 0; b < 4; b++) for (int i = 0; i < 16; i++) step_default(T_SYN1, &PJ.pat[5].s[T_SYN1][b * 16 + i]);
+        song("1 5 3 3 4 3 2 6 5 3 4 3");
+    } else if (n == 9) {                                       /* Reese bass, rave stabs and a chopped break, 1993 */
+        g[G_BPM] = 162; g[G_VOLUME] = 84; g[G_ROOT] = 5; g[G_DUCK] = 0; g[G_DTIME] = 7; g[G_RSIZE] = 100; load_kit("kits/909");
+        load_sample(0, "kits/JUNGLE BREAKS/CHOPPER 165 BPM.wav"); PJ.p[0][P_BRK] = 1; PJ.p[0][P_LEVEL] = 100; PJ.p[0][P_REVERB] = 16; PJ.p[7][P_LEVEL] = 60; PJ.p[7][P_REVERB] = 60;
+        preset_apply(T_SYN1, preset_find("REESE BASS")); preset_apply(T_SYN2, preset_find("RAVE STAB")); preset_apply(T_NOISE, 3); PJ.p[T_NOISE][P_LEVEL] = 60;
+        for (int i = 0; i < 5; i++) PJ.pat[i].len = 2;
+        tune(0,T_SYN1,"0:29+14 16:32+8 24:27+7"); tune(0,T_NOISE,"0:60+31"); tune(0,T_SYN2,"0:65! 6:65 12:65");
+        copy(0,1); for (int i = 0; i < NSTEP; i++) step_default(T_NOISE, &PJ.pat[1].s[T_NOISE][i]); chop(1,0,"0:1 6:3 8:5 14:3 16:9 22:3 24:13 28:15x3"); row(1,7,"X...............................");
+        copy(1,2); tune(2,T_SYN2,"0:65! 3:65 6:65 11:65 14:65 16:70! 19:70 22:70 27:72 30:72"); chop(2,0,"0:1 4:3 6:3x2 8:1 10:6 14:7r 16:9 18:10 22:3-5 24:1 26:3 28:3x4 30:3-12");
+        copy(1,3); tune(3,T_SYN1,"0:29+6 6:29+3 10:41+4 16:25+7 24:27+4 28:39+3"); for (int i = 0; i < NSTEP; i++) step_default(T_SYN2, &PJ.pat[3].s[T_SYN2][i]); tune(3,T_SYN2,"2:65 5:65 10:65! 18:70 21:70 26:72!");
+        copy(3,4); chop(4,0,"0:1 2:1 4:3 8:3-3 12:3x2 16:1 18:3 20:3r 24:15 26:15x2 28:15x3 30:15x4"); gl(4,L_FILTER,"8+8");
+        song("1 1 2 2 3 2 3 5 4 4 3 5 1 2 3 3");
     } else if (n == 5) {
         g[G_BPM] = 98; g[G_ROOT] = 4; g[G_SWING] = 18; g[G_DUCK] = 25; load_kit("kits/ROCK KIT"); preset_apply(T_SYN1, 2); preset_apply(T_SYN2, 5);
         PJ.p[1][P_REVERB] = 25; PJ.p[T_SYN2][P_LEVEL] = 66; PJ.p[4][P_LEVEL] = 84; PJ.lp[L_RETRIG][1] = 20; PJ.lp[L_STRETCH][1] = 10;
@@ -221,7 +279,7 @@ void dice_pattern(int t, int dens, int amt)
     Pattern *p = &PJ.pat[EV.pat];
     const int n = p->len * 16, syn = t == T_SYN1 || t == T_SYN2;
     int note = syn ? scale_snap((t == T_SYN1 ? 24 : 48) + PJ.g[G_ROOT] + 12, 1) : 60;
-    const int home = note, acid = syn && PJ.p[t][P_ENGINE] == 2;
+    const int home = note, acid = syn && PJ.p[t][P_ENGINE] == 2, minor = syn && PJ.p[t][P_ENGINE] == E_RAVE && OS_MINOR(PJ.p[t][P_RAVE]);
     Step bar[16];
     if (is_break(t)) {                                         /* chop: the loop in order, with slices swapped, rolled, turned round and dropped in pitch */
         const int sl = brk_slices(t); const float per = brk_steps(t) / sl; const int hop = per > 2 ? 2 : per < 1 ? 1 : (int)per;
@@ -233,6 +291,15 @@ void dice_pattern(int t, int dens, int amt)
             if (i % 16 && chance(7)) d.rev = 1;
             if (i % 16 && chance(wild ? 12 : 4)) { static const int8_t dn[5] = { -12, -7, -5, -3, 5 }; d.note = 60 + dn[rn(5)]; }
             if (chance(amt)) *s = d; }
+        return;
+    }
+    const int arps_ = syn && PJ.p[t][P_ARP] && PJ.p[t][P_ARPRATE], keys = syn && PJ.p[t][P_ENGINE] == E_RAVE && PJ.p[t][P_CHORD] && !arps_;
+    if (arps_ || keys) {                                       /* chords: a root for each bar or half bar. The arpeggio holds it, the piano plays a riff on it */
+        const int8_t *w = (const int8_t[4][4]){ {0,5,2,6}, {0,3,5,4}, {0,0,5,6}, {0,2,3,6} }[rn(4)]; const char *rf = riffs[rn(5)]; int half = chance(25) ? 8 : 16, lo = t == T_SYN1 && arps_ ? 45 : 57;
+        for (int i = 0; i < n; i++) { Step *s = &p->s[t][i], d; step_default(t, &d); int r = scale_snap(48 + PJ.g[G_ROOT], 1); for (int k = 0; k < w[i / half % 4]; k++) r = scale_snap(r + 1, 1);
+            while (r > lo + 6) r -= 12; while (r < lo - 5) r += 12;
+            if (arps_) { d.on = i % half == 0; d.len = half; d.vel = 100; } else { const char c = rf[i % 16]; d.on = c != '.' && (i % 16 == 0 || chance(60 + dens / 2)); d.vel = c == 'x' ? 108 : 92; d.len = 2; }
+            d.note = r; if (chance(amt)) *s = d; }
         return;
     }
     for (int i = 0; i < n; i++) {
@@ -251,7 +318,8 @@ void dice_pattern(int t, int dens, int amt)
                 else { const int j = rn(5) - 2; for (int k = 0; k < abs(j); k++) note = scale_snap(note + (j > 0 ? 1 : -1), j > 0 ? 1 : -1); if (chance(15)) note += chance(50) ? 12 : -12; }
                 if (note < home - 12) note += 12;
                 if (note > home + 19) note -= 12;
-                d.note = scale_snap(note, 1); d.len = t == T_SYN1 ? 1 + chance(20) : 1 + rn(3); d.slide = chance(acid ? 30 : t == T_SYN1 ? 22 : 8);
+                d.note = scale_snap(note, 1); if (minor) for (int k = 0; k < 9 && !key_fits(t, d.note); k++) d.note = scale_snap(d.note + 1, 1);       /* a ready-made minor chord only fits on some notes */
+                d.len = t == T_SYN1 ? 1 + chance(20) : 1 + rn(3); d.slide = chance(acid ? 30 : t == T_SYN1 ? 22 : 8);
                 if (acid) d.vel = chance(32) ? 125 : 90;
             }
             if (t == T_NOISE) d.len = 1 + (chance(10) ? 3 : 0);
@@ -288,6 +356,11 @@ static int dice_range(int t, int p, int *lo, int *hi)
     case P_DETUNE: *hi = 80; break;
     case P_ARP: if (!chance(bass ? 8 : 35)) *hi = 0; break;
     case P_ARPSPD: *hi = 5; break;
+    case P_ARPRATE: if (chance(35)) *hi = 0; else { *lo = 1; *hi = 5; } break;
+    case P_ARPOCT: *hi = 3; break;
+    case P_ARPGATE: *lo = 40; break;
+    case P_CHORD: *lo = 9; if (bass || OS_MINOR(PJ.p[t][P_RAVE]) || chance(40)) *lo = *hi = 0; break;
+    case P_DOUBLE: if (bass) *hi = 0; break;
     case P_HIT: *hi = chance(20) ? 3 : 0; break;
     case P_ATTACK: *hi = chance(15) && !drum ? 70 : 6; break;
     case P_DECAY: *lo = drum ? 45 : 40; *hi = drum ? 127 : 95; break;
@@ -296,7 +369,8 @@ static int dice_range(int t, int p, int *lo, int *hi)
     case P_CUTOFF: *lo = drum ? 70 : 38; *hi = drum ? 120 : 100; break;
     case P_RESO: *hi = 95; if (!drum && t != T_NOISE && PJ.p[t][P_ENGINE] == 2) { *lo = 60; *hi = 118; } break;
     case P_ACCENT: *lo = 60; break;
-    case P_ENGINE: if (bass) *hi = 2; break;
+    case P_ENGINE: if (bass) *hi = 2; if (chance(30)) *lo = *hi = E_RAVE; break;
+    case P_RAVE: { static const uint8_t lowd[4] = { OS_REESE, OS_REESE, OS_ORGAN, OS_PIANO }, high[8] = { OS_PIANO, OS_PIANO, OS_ARP, OS_HOOVER, OS_STAB, OS_STAB, OS_ORGAN, OS_CHOIR }; *lo = *hi = bass ? lowd[rn(4)] : high[rn(8)]; break; }
     case P_BREP: if (!chance(40)) *hi = 0; break;
     case P_CHAOS: *hi = 50; break;
     case P_FENV: *lo = -10; *hi = 55; break;

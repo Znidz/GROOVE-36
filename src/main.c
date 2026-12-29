@@ -4,6 +4,7 @@
  * array on the screen. Buttons arrive in press() and release(). Every screen has one
  * draw_ function, and one block in press() that says what its buttons do. */
 #include "song.h"
+#include "oldskool.h"
 #include "font_data.h"
 #include <SDL.h>
 #include <math.h>
@@ -122,10 +123,11 @@ static void value_text(const ParamInfo *q, int v, char *o)
 typedef struct { const char *name; int8_t p[6]; } Row;
 #define F_ROW  {"FILTER",{P_VCF,P_CUTOFF,P_RESO,P_FENV,P_FDECAY,P_DRIVE}}
 static const Row rows_drum[]  = { {"SAMPLE",{P_TUNE,P_START,P_ATTACK,P_DECAY,P_REVERSE,P_CHOKE}}, F_ROW, {"BREAK",{P_BRK,P_SLICES,P_BARS,P_FIT,P_RUN,-1}}, {"LFO",{P_LWAVE,P_LRATE,P_LDEPTH,P_LDEST,P_CRUSH,-1}}, {"OUT",{P_DELAY,P_REVERB,P_LEVEL,P_PAN,-1,-1}} };
-static const Row rows_ana[]   = { {"OSC",{P_ENGINE,P_OSC1,P_OSC2,P_INTERVAL,P_DETUNE,P_MIX}}, {"MOVE",{P_PW,P_PWM,P_PWMRATE,P_GLIDE,P_ARP,P_ARPSPD}}, {"AMP",{P_ATTACK,P_DECAY,P_SUSTAIN,P_RELEASE,P_SUB,P_CRUSH}}, F_ROW, {"LFO/FX",{P_LWAVE,P_LRATE,P_LDEPTH,P_LDEST,P_DELAY,P_REVERB}} };
-static const Row rows_sid[]   = { {"SID",{P_ENGINE,P_SIDWAVE,P_SIDMOD,P_INTERVAL,P_CHIP,P_HIT}}, {"MOVE",{P_PW,P_PWM,P_PWMRATE,P_GLIDE,P_ARP,P_ARPSPD}}, {"AMP",{P_ATTACK,P_DECAY,P_SUSTAIN,P_RELEASE,P_LEVEL,P_CRUSH}}, F_ROW, {"LFO/FX",{P_LWAVE,P_LRATE,P_LDEPTH,P_LDEST,P_DELAY,P_REVERB}} };
-static const Row rows_303[]   = { {"303",{P_ENGINE,P_ACWAVE,P_CUTOFF,P_RESO,P_FENV,P_FDECAY}}, {"BITE",{P_ACCENT,P_DIST,P_DRIVE,P_ARP,P_ARPSPD,P_CRUSH}}, {"LFO",{P_LWAVE,P_LRATE,P_LDEPTH,P_LDEST,-1,-1}}, {"OUT",{P_DELAY,P_REVERB,P_LEVEL,P_PAN,-1,-1}} };
-static const Row rows_bleep[] = { {"BLEEP",{P_ENGINE,P_BWAVE,P_BSWEEP,P_BSWTIME,P_BJUMP,P_BJTIME}}, {"BLOOP",{P_BFM,P_BRATIO,P_BWARB,P_BWSPD,P_BREP,P_CHAOS}}, {"AMP",{P_ATTACK,P_DECAY,P_SUSTAIN,P_RELEASE,P_LEVEL,P_CRUSH}}, F_ROW, {"LFO/FX",{P_LWAVE,P_LRATE,P_LDEPTH,P_LDEST,P_DELAY,P_REVERB}} };
+static const Row rows_ana[]   = { {"OSC",{P_ENGINE,P_OSC1,P_OSC2,P_INTERVAL,P_DETUNE,P_MIX}}, {"MOVE",{P_PW,P_PWM,P_PWMRATE,P_GLIDE,P_ARPSPD,P_LEVEL}}, {"ARP",{P_ARP,P_ARPRATE,P_ARPWAY,P_ARPOCT,P_ARPGATE,P_ARPSWELL}}, {"AMP",{P_ATTACK,P_DECAY,P_SUSTAIN,P_RELEASE,P_SUB,P_CRUSH}}, F_ROW, {"LFO/FX",{P_LWAVE,P_LRATE,P_LDEPTH,P_LDEST,P_DELAY,P_REVERB}} };
+static const Row rows_sid[]   = { {"SID",{P_ENGINE,P_SIDWAVE,P_SIDMOD,P_INTERVAL,P_CHIP,P_HIT}}, {"MOVE",{P_PW,P_PWM,P_PWMRATE,P_GLIDE,P_ARPSPD,-1}}, {"ARP",{P_ARP,P_ARPRATE,P_ARPWAY,P_ARPOCT,P_ARPGATE,P_ARPSWELL}}, {"AMP",{P_ATTACK,P_DECAY,P_SUSTAIN,P_RELEASE,P_LEVEL,P_CRUSH}}, F_ROW, {"LFO/FX",{P_LWAVE,P_LRATE,P_LDEPTH,P_LDEST,P_DELAY,P_REVERB}} };
+static const Row rows_303[]   = { {"303",{P_ENGINE,P_ACWAVE,P_CUTOFF,P_RESO,P_FENV,P_FDECAY}}, {"BITE",{P_ACCENT,P_DIST,P_DRIVE,P_CRUSH,P_ARPSPD,-1}}, {"ARP",{P_ARP,P_ARPRATE,P_ARPWAY,P_ARPOCT,P_ARPGATE,P_ARPSWELL}}, {"LFO",{P_LWAVE,P_LRATE,P_LDEPTH,P_LDEST,-1,-1}}, {"OUT",{P_DELAY,P_REVERB,P_LEVEL,P_PAN,-1,-1}} };
+static const Row rows_bleep[] = { {"BLEEP",{P_ENGINE,P_BWAVE,P_BSWEEP,P_BSWTIME,P_BJUMP,P_BJTIME}}, {"BLOOP",{P_BFM,P_BRATIO,P_BWARB,P_BWSPD,P_BREP,P_CHAOS}}, {"ARP",{P_ARP,P_ARPRATE,P_ARPWAY,P_ARPOCT,P_ARPGATE,P_ARPSWELL}}, {"AMP",{P_ATTACK,P_DECAY,P_SUSTAIN,P_RELEASE,P_LEVEL,P_CRUSH}}, F_ROW, {"LFO/FX",{P_LWAVE,P_LRATE,P_LDEPTH,P_LDEST,P_DELAY,P_REVERB}} };
+static const Row rows_rave[]  = { {"RAVE",{P_ENGINE,P_RAVE,P_CHORD,P_DOUBLE,P_WIDTH,P_ARPSPD}}, {"ARP",{P_ARP,P_ARPRATE,P_ARPWAY,P_ARPOCT,P_ARPGATE,P_ARPSWELL}}, {"AMP",{P_ATTACK,P_DECAY,P_SUSTAIN,P_RELEASE,P_LEVEL,P_CRUSH}}, F_ROW, {"LFO/FX",{P_LWAVE,P_LRATE,P_LDEPTH,P_LDEST,P_DELAY,P_REVERB}} };
 static const Row rows_noise[] = { {"NOISE",{P_COLOUR,P_TUNE,P_ATTACK,P_DECAY,P_SUSTAIN,P_RELEASE}}, F_ROW, {"LFO",{P_LWAVE,P_LRATE,P_LDEPTH,P_LDEST,P_CRUSH,-1}}, {"OUT",{P_DELAY,P_REVERB,P_LEVEL,P_PAN,-1,-1}} };
 static const Row rows_fx[]    = { {"DELAY",{G_DTIME,G_DFB,G_DTONE,G_DPING,G_DWOB,G_DLEVEL}}, {"REVERB",{G_RSIZE,G_RDAMP,G_RPRE,G_RWIDTH,G_RLOCUT,G_RLEVEL}}, {"MASTER",{G_FILTER,G_DRIVE,G_COMP,G_DUCK,G_CRUSH,G_VOLUME}}, {"SONG",{G_BPM,G_SWING,G_STEPS,G_SCALE,G_ROOT,G_CLICK}} };
 static const Row rows_gl[]    = { {"LANE",{0,1,2,3,-1,-1}}, {"ALL",{4,5,6,7,-1,-1}} };
@@ -133,8 +135,8 @@ static const Row rows_evo[]   = { {"EVOLVE",{G_EVON,G_EVERY,G_EVNOTE,G_EVSOUND,G
 static const Row *rows_of(int t, int *n)
 {
     if (t < NDRUM) { *n = 5; return rows_drum; } if (t == T_NOISE) { *n = 4; return rows_noise; }
-    if (PJ.p[t][P_ENGINE] == 2) { *n = 4; return rows_303; }
-    *n = 5; return PJ.p[t][P_ENGINE] == 3 ? rows_bleep : PJ.p[t][P_ENGINE] ? rows_sid : rows_ana;
+    if (PJ.p[t][P_ENGINE] == 2) { *n = 5; return rows_303; } if (PJ.p[t][P_ENGINE] == E_RAVE) { *n = 5; return rows_rave; }
+    *n = 6; return PJ.p[t][P_ENGINE] == 3 ? rows_bleep : PJ.p[t][P_ENGINE] ? rows_sid : rows_ana;
 }
 
 /* ------------------------------------------------------------------ screens */
@@ -231,7 +233,7 @@ static int is_bleep(void) { return (trk == T_SYN1 || trk == T_SYN2) && PJ.p[trk]
 static void draw_sound(void)
 {
     track_strip(54); int n; const Row *r = rows_of(trk, &n); if (py >= n) py = n - 1;
-    draw_knobs(r, n, px, py, 82, n == 5 ? 70 : 86, PI, PJ.p[trk], trk_col(trk));
+    draw_knobs(r, n, px, py, 82, n == 6 ? 58 : n == 5 ? 70 : 86, PI, PJ.p[trk], trk_col(trk));
     const int p = r[py].p[px]; if (p >= 0) text(8, 437, 0, TEXT, PI[p].help);
     if (is_bleep()) hint("hold [A]+[D-PAD] CHANGE  [B] LISTEN  [X] ROLL A NEW BLEEP  [Y] RESET  [L2][R2] TRACK");
     else hint("hold [A]+[D-PAD] CHANGE  [B] LISTEN  [X] NEXT PRESET  [Y] RESET  [L2][R2] TRACK");
@@ -347,12 +349,12 @@ static const char *slot_path(int i) { static char b[64]; snprintf(b, sizeof b, "
 static void draw_disk(void)
 {
     static Uint32 at; static int have[NSLOT]; if (!at || now - at > 700) { at = now | 1; for (int i = 0; i < NSLOT; i++) have[i] = !access(slot_path(i), R_OK); }
-    text(8, 56, 0, DIM, "YOUR SONGS"); text(328, 56, 0, DIM, "START FROM"); text(328, 275, 0, DIM, "OTHER");
+    text(8, 56, 0, DIM, "YOUR SONGS"); text(328, 56, 0, DIM, "START FROM"); text(328, 74 + (NDEMO + 1) * 21, 0, DIM, "OTHER");
     for (int i = 0; i < DISK_N; i++) { int x = 8, y = 72 + i * 29; char b[60]; int dim = 0;
         if (i < NSLOT) { snprintf(b, sizeof b, "SONG %02d%s", i + 1, have[i] ? "" : "      EMPTY"); dim = !have[i]; }
-        else { x = 328; const int k = i - NSLOT; y = 72 + k * 22 + (k > NDEMO ? 18 : 0); if (k < NDEMO) strcpy(b, demo_name[k]); else if (k == NDEMO) strcpy(b, "EMPTY SONG");
+        else { x = 328; const int k = i - NSLOT; y = 72 + k * 21 + (k > NDEMO ? 16 : 0); if (k < NDEMO) strcpy(b, demo_name[k]); else if (k == NDEMO) strcpy(b, "EMPTY SONG");
             else if (k == NDEMO + 1) snprintf(b, sizeof b, "SAVE %s AS WAV", PJ.g[G_AMB] ? "3 MIN AMBIENT" : PJ.songmode ? "SONG" : "PATTERN x4"); else if (k == NDEMO + 2) snprintf(b, sizeof b, "SWAP A/B AND X/Y: %s", swapab ? "ON" : "OFF"); else if (k == NDEMO + 3) snprintf(b, sizeof b, "RIGHT STICK: %s", stick_name[stickR]); else if (k == NDEMO + 4) snprintf(b, sizeof b, "LEFT STICK: %s", stick_name[stickL]); else strcpy(b, "QUIT"); }
-        fill(x, y, 304, i < NSLOT ? 26 : 20, i == dk ? CREAM : PANEL); text(x + 10, y + (i < NSLOT ? 5 : 2), 1, i == dk ? BG : dim ? LINE : TEXT, b); }
+        fill(x, y, 304, i < NSLOT ? 26 : 19, i == dk ? CREAM : PANEL); text(x + 10, y + (i < NSLOT ? 5 : 2), 1, i == dk ? BG : dim ? LINE : TEXT, b); }
     text(8, 437, 0, DIM, dk == NSLOT + NDEMO + 1 ? "GOES TO THE EXPORTS FOLDER, NEXT TO SAMPLES. AMBIENT SAVES THREE MINUTES." : "WHAT YOU ARE WORKING ON ALSO SAVES ITSELF, AND IS THERE WHEN YOU COME BACK.");
     hint(dk < NSLOT ? "[A] OPEN  [X] SAVE HERE" : "[A] CHOOSE");
 }
@@ -506,7 +508,7 @@ static void loaded(void)                                        /* a loop switch
     PJ.p[trk][P_BRK] = 1; int any = 0; for (int k = 0; k < pat()->len * 16; k++) any |= pat()->s[trk][k].on;
     if (!any) { Step *s = &pat()->s[trk][0]; step_default(trk, s); s->on = 1; s->vel = 112; } say("BREAK MODE. SEE THE GRID");
 }
-static void next_preset(void) { keep(); if (is_bleep()) { say("%s", dice_bleep(trk)); listen(); return; } const int n = preset_count(trk); if (n) preset[trk] = (preset[trk] + 1) % n; preset_apply(trk, preset[trk]); say("%s", preset_name(trk, preset[trk])); listen(); }
+static void next_preset(void) { keep(); if (is_bleep()) { say("%s", dice_bleep(trk)); listen(); return; } const int n = preset_count(trk); if (n) preset[trk] = preset_next(trk, preset[trk]); preset_apply(trk, preset[trk]); say("%s", preset_name(trk, preset[trk])); listen(); }
 
 /* ------------------------------------------------------------------ buttons */
 static void toggle(int g, const char *n) { PJ.g[g] ^= 1; if (g == G_AMB || g == G_EVON) { lock(1); if (g == G_EVON) evo_reset(); else if (PJ.g[G_AMB]) amb_new(rand()); lock(0); } dirty = 1; say("%s %s", n, PJ.g[g] ? "ON" : "OFF"); }
@@ -684,12 +686,16 @@ static void run_script(const char *path)
     if (w) fclose(w); if (f) fclose(f);
 }
 
+static int SDLCALL make_rave(void *u) { (void)u; os_init(); return 0; }
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, 0, _IOLBF, 0); srand(time(0)); audio_lock = lock;
     mkdir("projects", 0755); mkdir("samples", 0755); mkdir("exports", 0755);
     eng_init(); project_new(); load_kit("kits/808");
     { FILE *f = fopen("projects/prefs", "r"); int a, b, c; if (f) { if (fscanf(f, "%d %d %d", &a, &b, &c) == 3) { swapab = !!a; stickR = (unsigned)b % NSTICK; stickL = (unsigned)c % NSTICK; } fclose(f); } }
+    if (argc > 2 && (!strcmp(argv[1], "--script") || !strcmp(argv[1], "--bench"))) os_init();
+    else { SDL_Thread *th = SDL_CreateThread(make_rave, "rave", 0); if (th) SDL_DetachThread(th); else os_init(); }       /* takes a second, so not while you wait */
     if (argc > 2 && !strcmp(argv[1], "--script")) { srand(7); project_demo(0); run_script(argv[2]); return 0; }
     if (!project_load("projects/autosave.g36")) { project_demo(0); PJ.songmode = 1; help = 1; }
     if (argc > 2 && !strcmp(argv[1], "--bench")) { static float b[1024]; EV.songpos = 0; project_demo(argc > 3 ? atoi(argv[3]) : 3); eng_play(1); Uint64 a = SDL_GetPerformanceCounter(); const int n = atoi(argv[2]) * SR / 512; for (int i = 0; i < n; i++) eng_render(b, 512); printf("%.2f%% of one core\n", 100.0 * (SDL_GetPerformanceCounter() - a) / SDL_GetPerformanceFrequency() / atoi(argv[2])); return 0; }

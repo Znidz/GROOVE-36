@@ -5,6 +5,7 @@
  * AMBIENT plays loops whose lengths do not divide into each other (19, 29, 43 and 61 steps), so
  * they line up differently every time round, over chords that move slowly through the key. */
 #include "engine.h"
+#include "oldskool.h"
 #include "dsp.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -41,20 +42,21 @@ int evo_changes(int p)
  * does not fit the setting, the key is worked out from the notes that were written. */
 
 static int in_key(int n) { return snap_key(key_sc, key_root, n, 1) == n; }
-static void find_key(void)
+static void find_key(void)                                     /* works on copies: the screen and the sound may both ask */
 {
+    int sc_, ro_, guess_;
     int seen[12] = {0}, total = 0, low = 999, first = -1; const int set = PJ.g[G_SCALE], root = PJ.g[G_ROOT];
     for (int p = 0; p < NPAT; p++) for (int t = T_SYN1; t <= T_SYN2; t++) for (int k = 0; k < PJ.pat[p].len * 16; k++) { const Step *s = &PJ.pat[p].s[t][k];
         if (s->on) { seen[s->note % 12] += s->len > 4 ? 4 : s->len; total += s->len > 4 ? 4 : s->len; if (s->note < low) { low = s->note; first = s->note % 12; } } }
     int out = 0; for (int i = 0; i < 12; i++) if (snap_key(set, root, 60 + i, 1) != 60 + i) out += seen[i];
-    key_sc = set; key_root = root; key_guess = 0;
+    sc_ = set; ro_ = root; guess_ = 0;
     if ((!set || out * 5 > total) && total) {                  /* try every minor and major key: most notes inside wins, then the one built on the lowest or most common note */
         int best = -1; for (int m = 1; m <= 2; m++) for (int q = 0; q < 12; q++) { int v = 0; for (int i = 0; i < 12; i++) if (snap_key(m, q, 60 + i, 1) == 60 + i) v += seen[i] * 100;
-            v += seen[q] * 9 + seen[(q + 7) % 12] * 3 + (q == first ? 12 : 0) + (q == root ? 4 : 0) + (m == 1); if (v > best) { best = v; key_sc = m; key_root = q; } }
-        key_guess = 1; }
-    if (!key_sc) key_sc = 1;
+            v += seen[q] * 9 + seen[(q + 7) % 12] * 3 + (q == first ? 12 : 0) + (q == root ? 4 : 0) + (m == 1); if (v > best) { best = v; sc_ = m; ro_ = q; } }
+        guess_ = 1; }
+    key_sc = sc_ ? sc_ : 1; key_root = ro_; key_guess = guess_;
 }
-int evo_key(int *root) { if (!EV.playing) find_key(); *root = key_root; return key_sc; }     /* stopped: show the key as it is set now */
+int evo_key(int *root) { if (!EV.playing || !PJ.g[G_EVON]) find_key(); *root = key_root; return key_sc; }     /* stopped: show the key as it is set now */
 int evo_key_guessed(void) { return key_guess; }
 int key_near(int n)
 {
@@ -65,10 +67,12 @@ int key_near(int n)
 /* Does everything this synth plays along with the note fit as well: the arpeggio, and a second oscillator tuned apart? */
 static int all_in_key(int t, int n)
 {
-    const int16_t *p = PJ.p[t]; const int e = p[P_ENGINE], a = e < 3 ? p[P_ARP] : 0;
-    for (int i = 0; i < arpn[a]; i++) { if (!in_key(n + arps[a][i])) return 0; if (e == 0 && p[P_MIX] > 12 && p[P_MIX] < 115 && !in_key(n + arps[a][i] + p[P_INTERVAL])) return 0; }
+    const int16_t *p = PJ.p[t]; const int e = p[P_ENGINE], a = p[P_ARP] || e != E_RAVE ? p[P_ARP] : p[P_CHORD]; int c[4]; const int k = chord_of(t, a, n, c);
+    for (int i = 0; i < k; i++) { if (!in_key(c[i])) return 0; if (e == 0 && p[P_MIX] > 12 && p[P_MIX] < 115 && !in_key(c[i] + p[P_INTERVAL])) return 0;
+        if (e == E_RAVE && OS_MINOR(p[P_RAVE]) && (!in_key(c[i] + 3) || !in_key(c[i] + 7))) return 0; }
     return e != 3 || !p[P_BJUMP] || in_key(n + p[P_BJUMP]);
 }
+int key_fits(int t, int n) { find_key(); return all_in_key(t, n); }
 static int up_down(int t, int note)                            /* a step or two up or down, to a note where all of it fits */
 {
     const int d = chance(50) ? 1 : -1, hops = 1 + chance(35); int n = note, plain = 0, got = 0, fit = 0;

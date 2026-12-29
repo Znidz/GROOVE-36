@@ -9,13 +9,14 @@ extern void (*audio_lock)(int on);                       /* set by main.c */
 
 void step_default(int t, Step *s);
 void project_new(void);
-enum { NDEMO = 8 };
+enum { NDEMO = 10 };
 extern const char *const demo_name[NDEMO];
 void project_demo(int n);
 
 int  preset_count(int t);
 const char *preset_name(int t, int i);
 void preset_apply(int t, int i);
+int  preset_next(int t, int i);                          /* the one that comes after i when browsing */
 
 void dice_pattern(int t, int density, int amount);       /* density, amount: 0..100 */
 void dice_sound(int t, int amount);
