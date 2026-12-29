@@ -40,6 +40,7 @@ Copy WAV files into `ports/groove36/samples`. Folders are fine, and each one sho
 | L2 / R2 | on SOUND and KITS: previous / next track |
 | right stick | filter of this track: sideways cutoff, up and down resonance. Click to keep it |
 | left stick | whole mix: sideways filter, up echo, down stutter |
+| | while a stick is in use, the bottom of the screen shows which effect it is and how much |
 | SELECT | help |
 | SELECT + left/right, up/down | pattern, track |
 | SELECT + A / B | copy / paste the pattern |

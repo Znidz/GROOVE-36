@@ -208,7 +208,6 @@ static void draw_grid(void)
             if (t == trk && k == col) { box(x - 1, y - 1, cw - 1, rh - 1, TEXT); box(x, y, cw - 3, rh - 3, held[B_A] ? RED : TEXT); }
         }
     }
-    if (EV.cx || EV.cy) { const float r = PJ.p[trk][P_CUTOFF] + EV.cx * 60, q = PJ.p[trk][P_RESO] + EV.cy * 90; fill(196, 410, 240, 20, CELL2); textf(204, 414, 0, trk_col(trk), "CUTOFF %3d   RESO %3d   CLICK: KEEP", (int)(r < 0 ? 0 : r > 127 ? 100 : r / 1.27f), (int)(q < 0 ? 0 : q > 127 ? 100 : q / 1.27f)); }
     if (PJ.g[G_AMB]) { fill(200, 60, 330, 24, BG); box(200, 60, 330, 24, VIOLET); text(214, 66, 0, TEXT, PJ.g[G_ADRUM] < 2 ? "AMBIENT IS PLAYING, NOT THIS PATTERN. SEE EVOLVE" : "AMBIENT IS PLAYING THE SYNTHS. SEE EVOLVE"); }
     /* details of the step under the cursor */
     const Step *s = cur(); const int syn = trk == T_SYN1 || trk == T_SYN2; const int y = 358; char b[24];
@@ -380,6 +379,36 @@ static void draw_top(void)
     char n[12]; track_name(trk, n); textf(450, 30, 1, trk_col(trk), "%d %s", trk + 1, n);
     for (int k = 0; k < 2; k++) { int w = (k ? EV.mR : EV.mL) * 60; fill(572, 32 + k * 7, 60, 5, CELL); fill(572, 32 + k * 7, w > 60 ? 60 : w, 5, w > 56 ? RED : GREEN); }
 }
+/* Whatever a stick is doing right now, by name, along the bottom of every screen. */
+typedef struct { const char *name; char val[12]; float from, to; uint32_t c; } Live;       /* from, to: the lit part of the bar, 0..1 */
+static void live_add(Live *l, int *n, const char *name, float from, float to, uint32_t col, const char *f, ...)
+{
+    if (*n >= 6) return;
+    Live *q = &l[(*n)++]; q->name = name; q->from = from < to ? from : to; q->to = from < to ? to : from; q->c = col;
+    va_list a; va_start(a, f); vsnprintf(q->val, sizeof q->val, f, a); va_end(a);
+}
+static float unit(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+static void draw_live(void)
+{
+    Live l[6]; int n = 0; const uint32_t tc = trk_col(trk);
+    if (EV.sx < -.02f) live_add(l, &n, "LOW PASS", 0, -EV.sx, TEAL, "%d%%", (int)(-EV.sx * 100));
+    if (EV.sx > .02f) live_add(l, &n, "HIGH PASS", 0, EV.sx, YELLOW, "%d%%", (int)(EV.sx * 100));
+    if (EV.sy < -.1f) live_add(l, &n, "ECHO", 0, -EV.sy, BLUE, "%d%%", (int)(-EV.sy * 100));
+    if (EV.sy > .3f) live_add(l, &n, "STUTTER", 0, EV.sy > .85f ? 1 : .5f, RED, EV.sy > .85f ? "1/32" : "1/16");
+    const int is303 = (trk == T_SYN1 || trk == T_SYN2) && PJ.p[trk][P_ENGINE] == 2;
+    if ((EV.cx || EV.cy) && !PJ.p[trk][P_VCF] && !is303 && EV.cx >= -.05f) live_add(l, &n, "THIS TRACK'S FILTER IS OFF", 0, 0, tc, "PUSH LEFT");
+    else if (EV.cx || EV.cy) {                                  /* the marks show where the knob itself is, and where the stick has taken it */
+        const float c0 = PJ.p[trk][P_CUTOFF] / 127.f, r0 = PJ.p[trk][P_RESO] / 127.f, c1 = unit(c0 + EV.cx * 60 / 127), r1 = unit(r0 + EV.cy * 90 / 127);
+        live_add(l, &n, "CUTOFF", c0, c1, tc, "%d", (int)(c1 * 100 + .5f)); live_add(l, &n, "RESONANCE", r0, r1, tc, "%d", (int)(r1 * 100 + .5f)); }
+    if (EV.ly) live_add(l, &n, "PITCH", .5f, .5f + EV.ly / 2, tc, "%+.1f", EV.ly * 12);
+    if (EV.lx) { const float d0 = PJ.p[trk][P_LDEPTH] / 127.f, d1 = unit(d0 + EV.lx); live_add(l, &n, "LFO DEPTH", d0, d1, tc, "%d", (int)(d1 * 100 + .5f)); }
+    if (!n) return;
+    const int w = (W - 8) / n; fill(0, 430, W, 50, BG); fill(0, 430, W, 2, CREAM);
+    for (int i = 0; i < n; i++) { const int x = 8 + i * w, bw = w - 8, big = n < 4;
+        fill(x, 436, bw, 40, PANEL); fill(x, 436, 4, 40, l[i].c);
+        text(x + 12, big ? 440 : 442, big, TEXT, l[i].name); text(x + bw - 8 - (int)strlen(l[i].val) * (big ? 8 : 6), big ? 440 : 442, big, l[i].c, l[i].val);
+        const int a = l[i].from * (bw - 20), b = l[i].to * (bw - 20); fill(x + 12, 460, bw - 20, 10, BG); fill(x + 12 + a, 460, b - a < 2 ? 2 : b - a, 10, l[i].c); }
+}
 static void draw(void)
 {
     fill(0, 0, W, H, BG); draw_top();
@@ -389,6 +418,7 @@ static void draw(void)
     if (held[B_L2] && !held[B_SEL] && (scr == S_GRID || scr == S_EVO || scr == S_DICE || scr == S_FX || scr == S_MIX)) {
         fill(120, 366, 400, 82, BG); box(120, 366, 400, 82, trk_col(trk)); text(132, 370, 0, DIM, is_break(trk) ? "PADS: SLICES OF THIS BREAK" : trk < NDRUM ? "PADS: DRUMS" : "PADS: NOTES IN THE KEY, ON THIS TRACK");
         static const char *const k[8] = {"LEFT","UP","RIGHT","DOWN","Y","X","A","B"}; for (int i = 0; i < 8; i++) { char b[12]; if (is_break(trk)) sprintf(b, "%d", i * brk_slices(trk) / 8 + 1); else if (trk < NDRUM) { track_name(i, b); b[7] = 0; } else sprintf(b, "%d", i + 1); fill(130 + i * 48, 388, 45, 52, CELL); textc(152 + i * 48, 394, 0, YELLOW, k[i]); textc(152 + i * 48, 416, 0, TEXT, b); } }
+    draw_live();
     if (help) draw_help();
     if (confirm) { fill(130, 190, 380, 90, BG); box(130, 190, 380, 90, RED); textc(320, 208, 1, TEXT, confirm == 1 ? "SAVE OVER THIS SONG?" : "LEAVE THE CURRENT SONG?"); if (confirm == 2) textc(320, 228, 0, DIM, "ANYTHING NOT SAVED TO A SLOT IS LOST"); textc(320, 250, 1, YELLOW, "A = YES    B = NO"); }
     if (toast[0] && now - toast_t < 1800) { const int w = strlen(toast) * 8 + 24; fill(320 - w / 2, 422, w, 26, CREAM); textc(320, 427, 1, BG, toast); }
