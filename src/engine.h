@@ -25,6 +25,7 @@ enum { P_TUNE, P_START, P_REVERSE, P_CHOKE,
        P_OSC1, P_OSC2, P_INTERVAL, P_DETUNE, P_MIX, P_SUB, P_PW, P_GLIDE, P_COLOUR,
        P_ENGINE, P_SIDWAVE, P_SIDMOD, P_CHIP, P_HIT, P_PWM, P_PWMRATE, P_ARP, P_ARPSPD, P_ACWAVE, P_ACCENT, P_DIST,
        P_BWAVE, P_BSWEEP, P_BSWTIME, P_BJUMP, P_BJTIME, P_BFM, P_BRATIO, P_BWARB, P_BWSPD, P_BREP, P_CHAOS,
+       P_BRK, P_SLICES, P_BARS, P_FIT, P_RUN,
        P_ATTACK, P_DECAY, P_SUSTAIN, P_RELEASE,
        P_VCF, P_CUTOFF, P_RESO, P_FENV, P_FDECAY, P_DRIVE, P_CRUSH,
        P_LWAVE, P_LRATE, P_LDEPTH, P_LDEST, P_DELAY, P_REVERB,
@@ -52,6 +53,8 @@ typedef struct {
     uint8_t slide;              /* synth: glide here from the last note     */
     uint8_t prob;               /* chance to play, percent                  */
     uint8_t ratch;              /* 1..4 quick repeats inside the step       */
+    uint8_t cut;                /* break tracks: which slice, from 0        */
+    uint8_t rev;                /* break tracks: play it backwards          */
 } Step;
 
 /* The glitch effects: one lane each, run in this order. */
@@ -75,7 +78,11 @@ typedef struct {
     char    smp[NDRUM][256];    /* sample file of each drum track           */
 } Project;
 
-typedef struct { float *d; int frames, ch; float rate; } Sample;   /* rate: file rate / SR */
+typedef struct { float *d; int frames, ch; float rate;      /* rate: file rate / SR */
+                 int cut[33];        /* for breaks: where 32 equal pieces begin, moved onto the nearest hit */
+                 float beats;        /* how long the loop is, as far as we can tell */
+                 uint8_t view[184];  /* its outline, to draw */
+               } Sample;
 
 typedef struct {                /* what the screen may look at / ask for    */
     volatile int playing, pos, pat, songpos, queued;   /* queued: next pattern or -1 */
@@ -103,6 +110,10 @@ void eng_stop(void);
 void eng_trigger(int track, int note, int vel, float seconds);
 void eng_set_sample(int slot, Sample s);                 /* 0-7, NDRUM = preview; frees the old one */
 void eng_preview(void);
+void eng_cut(int track, int slice, int rev);             /* the slice the next trigger plays */
+int  is_break(int track);
+int  brk_slices(int track);                              /* 8, 16 or 32 */
+float brk_steps(int track);                              /* length of the break in steps */
 const Sample *eng_sample(int slot);
 float eng_song_seconds(void);
 

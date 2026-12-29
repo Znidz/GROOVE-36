@@ -27,6 +27,9 @@ static const char *const nSid[]   = {"TRI","SAW","PULSE","NOISE","TRI+PUL","SAW+
 static const char *const nMod[]   = {"OFF","RING","SYNC","BOTH"};
 static const char *const nChip[]  = {"6581","8580"};
 static const char *const nArp[]   = {"OFF","OCTAVE","FIFTH","MINOR","MAJOR","MINOR 7","MAJOR 7","SUS 4","DIM"};
+static const char *const nSlc[]   = {"8","16","32"};
+static const char *const nBar[]   = {"AUTO","1 BAR","2 BARS","4 BARS","8 BARS"};
+static const char *const nFit[]   = {"PITCH","STRETCH","OFF"};
 static const char *const nCh[]    = {"OFF","A","B","C"};
 static const char *const nSc[]    = {"ALL","MINOR","MAJOR","MIN PENTA","MAJ PENTA","DORIAN","PHRYGIAN","BLUES"};
 static const char *const nRoot[]  = {"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
@@ -64,6 +67,11 @@ const ParamInfo PI[P_COUNT] = {
  [P_PWMRATE]={"PWM RATE",0,127,40,F_PCT,0,"SPEED OF THE PULSE WIDTH SWEEP"},
  [P_ARP]={"ARP",0,8,0,F_ENUM,nArp,"PLAYS A CHORD AS VERY FAST SINGLE NOTES"},
  [P_ARPSPD]={"ARP TIME",1,12,1,F_NUM,0,"1 = FASTEST (50 NOTES A SECOND), 12 = SLOW"},
+ [P_BRK]={"BREAK",0,1,0,F_ENUM,nOnOff,"CUTS A DRUM LOOP INTO SLICES. EACH STEP THEN PICKS A SLICE"},
+ [P_SLICES]={"SLICES",0,2,1,F_ENUM,nSlc,"HOW MANY PIECES THE LOOP IS CUT INTO"},
+ [P_BARS]={"LOOP LEN",0,4,0,F_ENUM,nBar,"HOW LONG THE LOOP IS. AUTO WORKS IT OUT. CHANGE IT IF THE SPEED IS WRONG"},
+ [P_FIT]={"FIT",0,2,0,F_ENUM,nFit,"FOLLOWS THE TEMPO: PITCH = LIKE A RECORD, STRETCH = KEEPS THE PITCH"},
+ [P_RUN]={"RUN ON",0,1,1,F_ENUM,nOnOff,"ON = THE LOOP PLAYS ON UNTIL THE NEXT STEP. OFF = JUST THE ONE SLICE"},
  [P_ATTACK]={"ATTACK",0,127,0,F_TIME,0,"TIME TO FADE IN"}, [P_DECAY]={"DECAY",0,127,70,F_TIME,0,"TIME TO FALL AFTER THE START"},
  [P_SUSTAIN]={"SUSTAIN",0,127,80,F_PCT,0,"LEVEL WHILE THE NOTE IS HELD"}, [P_RELEASE]={"RELEASE",0,127,35,F_TIME,0,"TIME TO FADE AFTER THE NOTE ENDS"},
  [P_VCF]={"VCF TYPE",0,4,0,F_ENUM,nVcf,"THE FILTER: WHICH FREQUENCIES GET THROUGH"}, [P_CUTOFF]={"CUTOFF",0,127,100,F_HZ,0,"WHERE THE FILTER STARTS TO CUT"},
@@ -111,7 +119,7 @@ int track_has(int t, int p)
 {
     if (p >= P_VCF) return 1;
     if (p == P_ATTACK || p == P_DECAY) return 1;
-    if (t < NDRUM) return p <= P_CHOKE;
+    if (t < NDRUM) return p <= P_CHOKE || (p >= P_BRK && p <= P_RUN);
     if (p == P_SUSTAIN || p == P_RELEASE) return 1;
     if (t == T_NOISE) return p == P_COLOUR || p == P_TUNE;
     return (p >= P_OSC1 && p <= P_GLIDE) || (p >= P_ENGINE && p <= P_CHAOS);
@@ -143,6 +151,8 @@ typedef struct {
     int on, stage;               /* envelope: 0 attack, 1 decay/sustain, 2 release, 3 quick fade (choke) */
     float env, vel, fenv;
     double pos;                  /* sampler: position in the file */
+    int cut, rev, brk, piece; double from, to, rd; float join[2], was[2];      /* break: slice, its ends in the file; STRETCH: piece, place in it, and what smooths the joins */
+    float last[2], res[2];       /* what sounded last, and its fading remainder: no click when a hit cuts off the one before */
     float note, target;          /* synth: current and wanted pitch */
     float ph1, ph2, ph3;
     int gate;                    /* samples until note off; <0 = none */
@@ -163,6 +173,12 @@ static float duck;
 const Sample *eng_sample(int i) { return &smp[i]; }
 void eng_set_sample(int i, Sample s) { V[i < NDRUM ? i : NTRK].on = 0; free(smp[i].d); smp[i] = s; }
 
+int is_break(int t) { return t < NDRUM && PJ.p[t][P_BRK] && smp[t].d; }
+int brk_slices(int t) { return 8 << PJ.p[t][P_SLICES]; }
+static float brk_beats(int t) { static const float b[5] = { 0, 4, 8, 16, 32 }; const int k = PJ.p[t][P_BARS]; return k ? b[k] : smp[t].beats > 0 ? smp[t].beats : 4; }
+float brk_steps(int t) { return brk_beats(t) * 4; }
+void eng_cut(int t, int cut, int rev) { V[t].cut = cut; V[t].rev = rev; }
+
 static void voice_start(int t, int note, int vel, int gate, int slide)
 {
     Voice *v = &V[t];
@@ -172,7 +188,11 @@ static void voice_start(int t, int note, int vel, int gate, int slide)
         const Sample *s = &smp[t < NDRUM ? t : NDRUM];
         if (!s->d) return;
         const int prev = t == NTRK;
-        v->note = v->target = note; v->pos = prev ? 0 : p[P_START] / 127.0 * s->frames;
+        if (v->on) for (int i = 0; i < 2; i++) v->res[i] += v->last[i];
+        v->note = v->target = note; v->pos = prev ? 0 : p[P_START] / 127.0 * s->frames; v->brk = 0;
+        if (!prev && p[P_BRK]) { const int n = 8 << p[P_SLICES], k = v->cut % n;
+            v->brk = 1; v->from = s->cut[k * 32 / n]; v->to = s->cut[(k + 1) * 32 / n]; if (v->rev ^ p[P_REVERSE]) { v->brk = -1; v->pos = v->to - 2; } else v->pos = v->from;
+            v->piece = v->brk > 0 ? k * 32 / n : (k + 1) * 32 / n - 1; v->rd = 0; v->was[0] = v->was[1] = 0; }
         if (!prev && p[P_CHOKE]) for (int i = 0; i < NDRUM; i++)
             if (i != t && TP[i][P_CHOKE] == p[P_CHOKE] && V[i].on) V[i].stage = 3;
         if (t == 0) duck = 1;
@@ -191,7 +211,7 @@ static void voice_start(int t, int note, int vel, int gate, int slide)
 }
 
 void eng_trigger(int t, int note, int vel, float sec) { voice_start(t, note, vel, (int)(sec * SR), 0); }
-void eng_preview(void) { voice_start(NTRK, 60, 110, 0, 0); }
+void eng_preview(void) { V[NTRK].on = 0; voice_start(NTRK, 60, 110, 0, 0); }
 
 static const float lfo_beats[11] = { 16, 8, 4, 2, 1, .75f, .5f, 1/3.f, .25f, 1/6.f, .125f };
 static const float lfo_hz[10] = { .1f, .2f, .5f, 1, 2, 4, 6, 10, 20, 50 };
@@ -325,7 +345,25 @@ static void voice_render(int t, float *L, float *R, int n)     /* adds nothing: 
         const double inc = s->rate * powf(2, (v->note - 60 + p[P_TUNE] + lpit + bend) / 12);
         stereo = s->ch == 2;
         const int rev = p[P_REVERSE], last = s->frames - 2;
-        for (int i = 0; i < n; i++) {
+        if (v->brk) {                                          /* a sliced loop */
+            const double fit = (double)last / (brk_steps(t) * SR * 15 / PJ.g[G_BPM]);      /* file samples per sample, to last exactly its bars */
+            const int st = p[P_FIT] == 1, dir = v->brk; const double go = p[P_FIT] == 2 ? inc : st ? fit : fit * inc / s->rate;
+            for (int i = 0; i < n; i++) {
+                #define AT(q, c) ({ double z = (q); if (z < 0) z += last; if (z >= last) z -= last; if (z < 0 || z >= last) z = 0; const int k_ = (int)z; const float f_ = z - k_; const float *d_ = s->d + k_ * s->ch; d_[c] + (d_[s->ch + (c)] - d_[c]) * f_; })
+                if (st) {                                      /* each of the 32 pieces starts exactly on time, at its real pitch; if it is too short, its tail rocks back and forth */
+                    const int k = v->piece, len = s->cut[k + 1] - s->cut[k]; double q = v->rd; const double T = len * .45;
+                    if (q > len - 2) { const double m = fmod(q - (len - 2), 2 * T); q = len - 2 - (m < T ? m : 2 * T - m); }
+                    if (q < 0) q = 0;
+                    const double at = dir > 0 ? s->cut[k] + q : s->cut[k + 1] - 2 - q;
+                    for (int c = 0; c < s->ch; c++) { float x = AT(at, c); if (v->rd == 0) v->join[c] = v->was[c] - x; x += v->join[c]; v->join[c] *= .98f; v->was[c] = x; (c ? R : L)[i] = x; }
+                    v->rd += inc;
+                } else { L[i] = AT(v->pos, 0); if (stereo) R[i] = AT(v->pos, 1); }
+                v->pos += go * dir;
+                if (st) { if (dir > 0 && v->pos >= s->cut[v->piece + 1]) { v->piece = (v->piece + 1) % 32; v->rd = 0; } else if (dir < 0 && v->pos < s->cut[v->piece] && v->piece > 0) { v->piece--; v->rd = 0; } }
+                if (dir > 0) { if (!p[P_RUN] && v->pos >= v->to && v->stage < 3) v->stage = 3; if (v->pos >= last) { v->pos -= last; v->to -= last; } }
+                else if (v->pos <= v->from && v->stage < 3) v->stage = 3;
+            }
+        } else for (int i = 0; i < n; i++) {
             if (v->pos >= last) { v->on = 0; L[i] = R[i] = 0; continue; }
             const double q = rev ? last - v->pos : v->pos;
             const int k = (int)q; const float f = q - k;
@@ -413,6 +451,7 @@ static void voice_render(int t, float *L, float *R, int n)     /* adds nothing: 
     for (int i = 0; i < n; i++) {
         const float e = env[i] * v->vel * lamp, a = L[i] * e, b = stereo ? R[i] * e : a;
         L[i] = a * gl; R[i] = b * gr;
+        if (drum) { v->last[0] = L[i]; v->last[1] = R[i]; L[i] += v->res[0]; R[i] += v->res[1]; v->res[0] *= .985f; v->res[1] *= .985f; }
     }
 }
 
@@ -573,6 +612,7 @@ static void do_step(void)
         if (PJ.g[G_AMB] && (t >= NDRUM || PJ.g[G_ADRUM] < 2)) continue;       /* ambient plays these itself */
         const Step *s = eng_cell(EV.pat, t, cur);
         if (!s->on || !audible(t) || (s->prob < 100 && rnd() % 100 >= s->prob)) continue;
+        if (t < NDRUM) eng_cut(t, s->cut, s->rev);
         const int rat = s->ratch < 1 ? 1 : s->ratch;
         /* does the next note slide in? then hold this one until it comes */
         int hold = 0; if (t >= NDRUM) { const int e = cur + s->len; if (e < len && eng_cell(EV.pat, t, e)->on && eng_cell(EV.pat, t, e)->slide) hold = 1; }

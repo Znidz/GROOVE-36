@@ -101,6 +101,8 @@ static void undo(void)
 static Pattern *pat(void) { return &PJ.pat[EV.pat]; }
 static Step *cur(void) { return &pat()->s[trk][col]; }
 
+static int home_cut(int t, int step) { const int n = brk_slices(t); return (int)(step * n / brk_steps(t)) % n; }   /* the slice that would play here anyway */
+
 static const char *note_name(int n) { static char b[8]; static const char *const k[] = {"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"}; snprintf(b, 8, "%s%d", k[n % 12], n / 12 - 1); return b; }
 static void value_text(const ParamInfo *q, int v, char *o)
 {
@@ -119,7 +121,7 @@ static void value_text(const ParamInfo *q, int v, char *o)
 /* ------------------------------------------------------------------ which settings each screen shows */
 typedef struct { const char *name; int8_t p[6]; } Row;
 #define F_ROW  {"FILTER",{P_VCF,P_CUTOFF,P_RESO,P_FENV,P_FDECAY,P_DRIVE}}
-static const Row rows_drum[]  = { {"SAMPLE",{P_TUNE,P_START,P_ATTACK,P_DECAY,P_REVERSE,P_CHOKE}}, F_ROW, {"LFO",{P_LWAVE,P_LRATE,P_LDEPTH,P_LDEST,P_CRUSH,-1}}, {"OUT",{P_DELAY,P_REVERB,P_LEVEL,P_PAN,-1,-1}} };
+static const Row rows_drum[]  = { {"SAMPLE",{P_TUNE,P_START,P_ATTACK,P_DECAY,P_REVERSE,P_CHOKE}}, F_ROW, {"BREAK",{P_BRK,P_SLICES,P_BARS,P_FIT,P_RUN,-1}}, {"LFO",{P_LWAVE,P_LRATE,P_LDEPTH,P_LDEST,P_CRUSH,-1}}, {"OUT",{P_DELAY,P_REVERB,P_LEVEL,P_PAN,-1,-1}} };
 static const Row rows_ana[]   = { {"OSC",{P_ENGINE,P_OSC1,P_OSC2,P_INTERVAL,P_DETUNE,P_MIX}}, {"MOVE",{P_PW,P_PWM,P_PWMRATE,P_GLIDE,P_ARP,P_ARPSPD}}, {"AMP",{P_ATTACK,P_DECAY,P_SUSTAIN,P_RELEASE,P_SUB,P_CRUSH}}, F_ROW, {"LFO/FX",{P_LWAVE,P_LRATE,P_LDEPTH,P_LDEST,P_DELAY,P_REVERB}} };
 static const Row rows_sid[]   = { {"SID",{P_ENGINE,P_SIDWAVE,P_SIDMOD,P_INTERVAL,P_CHIP,P_HIT}}, {"MOVE",{P_PW,P_PWM,P_PWMRATE,P_GLIDE,P_ARP,P_ARPSPD}}, {"AMP",{P_ATTACK,P_DECAY,P_SUSTAIN,P_RELEASE,P_LEVEL,P_CRUSH}}, F_ROW, {"LFO/FX",{P_LWAVE,P_LRATE,P_LDEPTH,P_LDEST,P_DELAY,P_REVERB}} };
 static const Row rows_303[]   = { {"303",{P_ENGINE,P_ACWAVE,P_CUTOFF,P_RESO,P_FENV,P_FDECAY}}, {"BITE",{P_ACCENT,P_DIST,P_DRIVE,P_ARP,P_ARPSPD,P_CRUSH}}, {"LFO",{P_LWAVE,P_LRATE,P_LDEPTH,P_LDEST,-1,-1}}, {"OUT",{P_DELAY,P_REVERB,P_LEVEL,P_PAN,-1,-1}} };
@@ -130,7 +132,7 @@ static const Row rows_gl[]    = { {"LANE",{0,1,2,3,-1,-1}}, {"ALL",{4,5,6,7,-1,-
 static const Row rows_evo[]   = { {"EVOLVE",{G_EVON,G_EVERY,G_EVNOTE,G_EVSOUND,G_EVSTRAY,-1}}, {"AMBIENT",{G_AMB,G_AMOOD,G_ABUSY,G_APACE,G_ADRUM,G_ASLEEP}}, {"SPACE",{G_SHIMMER,G_FREEZE,G_RSIZE,G_RLEVEL,G_DFB,G_DLEVEL}} };
 static const Row *rows_of(int t, int *n)
 {
-    if (t < NDRUM) { *n = 4; return rows_drum; } if (t == T_NOISE) { *n = 4; return rows_noise; }
+    if (t < NDRUM) { *n = 5; return rows_drum; } if (t == T_NOISE) { *n = 4; return rows_noise; }
     if (PJ.p[t][P_ENGINE] == 2) { *n = 4; return rows_303; }
     *n = 5; return PJ.p[t][P_ENGINE] == 3 ? rows_bleep : PJ.p[t][P_ENGINE] ? rows_sid : rows_ana;
 }
@@ -170,6 +172,13 @@ static void hint(const char *s)                                 /* "[A] SET" : n
         else { glyph(x, y, *s++, DIM, 0); x += 6; } }
 }
 
+static void draw_wave(int x, int y, int w, int h)                /* the break, its slices, and the one under the cursor */
+{
+    const Sample *s = eng_sample(trk); const int n = brk_slices(trk), len = s->frames - 2, at = (cur()->on ? cur()->cut : home_cut(trk, col)) % n; if (len < 1) return;
+    const int x0 = x + 1 + (int64_t)s->cut[at * 32 / n] * (w - 2) / len, x1 = x + 1 + (int64_t)s->cut[(at + 1) * 32 / n] * (w - 2) / len; fill(x0, y, x1 - x0, h, mix(PANEL, ORANGE, 90));
+    for (int i = 0; i < 184 && i < w - 2; i++) { const int a = 1 + s->view[i] * (h / 2 - 3) / 255; fill(x + 1 + i, y + h / 2 - a, 1, a * 2, x + 1 + i >= x0 && x + 1 + i < x1 ? TEXT : ORANGE); }
+    for (int i = 1; i < n; i++) fill(x + 1 + (int64_t)s->cut[i * 32 / n] * (w - 2) / len, y, 1, h, mix(PANEL, BG, 200));
+}
 static void draw_grid(void)
 {
     const int pg = col / 16, len = pat()->len * 16, y0 = 54, rh = 27, x0 = 100, cw = 33;
@@ -189,6 +198,7 @@ static void draw_grid(void)
             fill(x, y, cw - 3, rh - 3, c);
             if (s->on) { const uint32_t k2 = BG;
                 if (t == T_SYN1 || t == T_SYN2) { textc(x + 15, y + 2, 0, k2, note_name(s->note)); if (s->slide) for (int q = 0; q < 3; q++) fill(x + 2 + q * 4, y + 18 - q * 2, 4, 2, k2); }
+                else if (is_break(t)) { char b[8]; snprintf(b, 8, "%s%d", s->rev ? "<" : "", s->cut % brk_slices(t) + 1); textc(x + 15, y + 2, 0, k2, b); if (s->note != 60) fill(x + 3, y + (s->note < 60 ? 17 : 3), 5, 2, k2); }
                 else if (s->note != 60) { char b[6]; snprintf(b, 6, "%+d", s->note - 60); textc(x + 15, y + 2, 0, k2, b); }
                 for (int q = 1; q < s->ratch; q++) fill(x + 23 - q * 5 + 5, y + 18, 3, 3, k2);
                 if (s->vel >= ACCENT_VEL) fill(x + 12, y, 7, 3, k2);        /* accent: a notch at the top */
@@ -203,17 +213,18 @@ static void draw_grid(void)
     /* details of the step under the cursor */
     const Step *s = cur(); const int syn = trk == T_SYN1 || trk == T_SYN2; const int y = 358; char b[24];
     static const char *const fn[6] = { "NOTE", "VELOCITY", "LENGTH", "SLIDE", "CHANCE", "REPEAT" };
-    for (int i = 0; i < 6; i++) { const int x = 8 + i * 72, sel = detail && dfield == i, na = trk < NDRUM && (i == 2 || i == 3);
+    for (int i = 0; i < 6; i++) { const int x = 8 + i * 72, sel = detail && dfield == i, brk = is_break(trk), na = trk < NDRUM && !brk && (i == 2 || i == 3);
         fill(x, y, 69, 50, sel ? CELL2 : PANEL); if (sel) box(x, y, 69, 50, trk_col(trk));
-        switch (i) { case 0: if (syn) strcpy(b, note_name(s->note)); else sprintf(b, "%+d", s->note - 60); break; case 1: if (s->vel >= ACCENT_VEL) strcpy(b, "ACCENT"); else sprintf(b, "%d", s->vel); break; case 2: sprintf(b, "%d", s->len); break;
-        case 3: strcpy(b, s->slide ? "ON" : "OFF"); break; case 4: sprintf(b, "%d%%", s->prob); break; default: sprintf(b, "x%d", s->ratch); }
-        textc(x + 34, y + 5, 0, na ? LINE : DIM, i == 0 && !syn ? "PITCH" : fn[i]); textc(x + 34, y + 24, 1, na ? LINE : s->on ? TEXT : DIM, na ? "-" : b); }
+        switch (i) { case 0: if (syn) strcpy(b, note_name(s->note)); else sprintf(b, "%+d", s->note - 60); break; case 1: if (s->vel >= ACCENT_VEL) strcpy(b, "ACCENT"); else sprintf(b, "%d", s->vel); break; case 2: sprintf(b, "%d", brk ? s->cut % brk_slices(trk) + 1 : s->len); break;
+        case 3: strcpy(b, (brk ? s->rev : s->slide) ? "ON" : "OFF"); break; case 4: sprintf(b, "%d%%", s->prob); break; default: sprintf(b, "x%d", s->ratch); }
+        textc(x + 34, y + 5, 0, na ? LINE : DIM, i == 0 && !syn ? "PITCH" : brk && i == 2 ? "SLICE" : brk && i == 3 ? "BACKWARDS" : fn[i]); textc(x + 34, y + 24, 1, na ? LINE : s->on ? TEXT : DIM, na ? "-" : b); }
     textf(8, 416, 0, DIM, "STEP %d OF %d", col + 1, len);
     for (int i = 0; i < pat()->len; i++) { fill(108 + i * 26, 416, 23, 11, i == pg ? CREAM : CELL2); textf(116 + i * 26, 415, 0, i == pg ? BG : DIM, "%d", i + 1); }
-    textf(8, 434, 0, DIM, "%s", rec ? "RECORDING: HOLD L2 AND PLAY THE PADS" : detail ? "A HELD + D-PAD CHANGES THE VALUE" : trk < NDRUM ? "HOLD A ON A HIT: UP/DOWN VELOCITY, LEFT/RIGHT REPEATS" : "HOLD A ON A NOTE: UP/DOWN PITCH, LEFT/RIGHT LENGTH");
-    fill(446, y, 186, 90, PANEL); fill(446, y + 45, 186, 1, LINE);  /* scope */
+    textf(8, 434, 0, DIM, "%s", rec ? "RECORDING: HOLD L2 AND PLAY THE PADS" : detail ? "A HELD + D-PAD CHANGES THE VALUE" : is_break(trk) ? "HOLD A ON A HIT: UP/DOWN SLICE, LEFT/RIGHT REPEATS" : trk < NDRUM ? "HOLD A ON A HIT: UP/DOWN VELOCITY, LEFT/RIGHT REPEATS" : "HOLD A ON A NOTE: UP/DOWN PITCH, LEFT/RIGHT LENGTH");
+    fill(446, y, 186, 90, PANEL); if (is_break(trk)) draw_wave(446, y, 186, 90); else {
+    fill(446, y + 45, 186, 1, LINE);  /* scope */
     int w = EV.scope_w, st = w - 700; for (int i = 0; i < 300 && !(EV.scope[(st - 1) & 1023] < 0 && EV.scope[st & 1023] >= 0); i++) st++;
-    int ly = 0; for (int i = 0; i < 184; i++) { int v = -EV.scope[(st + i * 2) & 1023] * 42; if (!i) ly = v; const int a = v < ly ? v : ly, q = v < ly ? ly : v; fill(447 + i, y + 45 + a, 1, q - a + 1, trk_col(trk)); ly = v; }
+    int ly = 0; for (int i = 0; i < 184; i++) { int v = -EV.scope[(st + i * 2) & 1023] * 42; if (!i) ly = v; const int a = v < ly ? v : ly, q = v < ly ? ly : v; fill(447 + i, y + 45 + a, 1, q - a + 1, trk_col(trk)); ly = v; } }
     if (detail) hint("[<>] FIELD  hold [A]+[D-PAD] CHANGE  [B] LISTEN  [X] BACK");
     else hint("[A] SET  [B] LISTEN  [X] STEP DETAILS  [Y] MUTE  hold [L2] PADS  [R2] REC  [SELECT] HELP");
 }
@@ -322,11 +333,12 @@ static void list(int x, int w, int sel, int n, const Entry *e, int focus, uint32
     if (n > show) { const int h = show * 18, bh = h * show / n; fill(x + w - 5, 85 + (h - bh) * top / (n - show), 3, bh, DIM); }
 }
 static void open_folder(void) { nfile = nfold ? scan_files(folds[ka].path, files, MAXFILE) : 0; if (kb >= nfile) kb = 0; }
+static int all_loops(void) { if (!nfile) return 0; for (int i = 0; i < nfile; i++) if (!is_loop(files[i].path)) return 0; return 1; }
 static void draw_kits(void)
 {
     track_strip(54); list(8, 220, ka, nfold, folds, kcol == 0, ORANGE); list(234, 398, kb, nfile, files, kcol == 1, trk_col(trk));
     if (!nfile) { text(250, 100, 1, DIM, "NO WAV FILES IN HERE."); text(250, 124, 0, DIM, "COPY YOURS TO THE SAMPLES FOLDER ON THE CARD:"); text(250, 140, 0, TEXT, "ROMS / PORTS / GROOVE36 / SAMPLES"); }
-    textf(8, 437, 0, TEXT, kcol == 0 ? "A LOADS THE WHOLE FOLDER AS A KIT, MATCHING KICK, SNARE, HAT... BY FILE NAME" : trk < NDRUM ? "A PUTS THIS SAMPLE ON TRACK %d" : "PICK A DRUM TRACK FIRST, WITH L2 AND R2", trk + 1);
+    textf(8, 437, 0, TEXT, kcol == 0 && all_loops() ? "THESE ARE DRUM LOOPS. PICK ONE ON THE RIGHT AND IT IS SLICED FOR YOU" : kcol == 0 ? "A LOADS THE WHOLE FOLDER AS A KIT, MATCHING KICK, SNARE, HAT... BY FILE NAME" : trk < NDRUM ? "A PUTS THIS SAMPLE ON TRACK %d" : "PICK A DRUM TRACK FIRST, WITH L2 AND R2", trk + 1);
     hint(kcol ? "[A] LOAD ON TRACK  [B] LISTEN  [<] FOLDERS  [L2][R2] TRACK" : "[A] LOAD AS KIT  [>] SAMPLES  [L2][R2] TRACK");
 }
 #define NSLOT 12
@@ -335,12 +347,12 @@ static const char *slot_path(int i) { static char b[64]; snprintf(b, sizeof b, "
 static void draw_disk(void)
 {
     static Uint32 at; static int have[NSLOT]; if (!at || now - at > 700) { at = now | 1; for (int i = 0; i < NSLOT; i++) have[i] = !access(slot_path(i), R_OK); }
-    text(8, 56, 0, DIM, "YOUR SONGS"); text(328, 56, 0, DIM, "START FROM"); text(328, 269, 0, DIM, "OTHER");
+    text(8, 56, 0, DIM, "YOUR SONGS"); text(328, 56, 0, DIM, "START FROM"); text(328, 275, 0, DIM, "OTHER");
     for (int i = 0; i < DISK_N; i++) { int x = 8, y = 72 + i * 29; char b[60]; int dim = 0;
         if (i < NSLOT) { snprintf(b, sizeof b, "SONG %02d%s", i + 1, have[i] ? "" : "      EMPTY"); dim = !have[i]; }
-        else { x = 328; const int k = i - NSLOT; y = 72 + k * 24 + (k > NDEMO ? 18 : 0); if (k < NDEMO) strcpy(b, demo_name[k]); else if (k == NDEMO) strcpy(b, "EMPTY SONG");
+        else { x = 328; const int k = i - NSLOT; y = 72 + k * 22 + (k > NDEMO ? 18 : 0); if (k < NDEMO) strcpy(b, demo_name[k]); else if (k == NDEMO) strcpy(b, "EMPTY SONG");
             else if (k == NDEMO + 1) snprintf(b, sizeof b, "SAVE %s AS WAV", PJ.g[G_AMB] ? "3 MIN AMBIENT" : PJ.songmode ? "SONG" : "PATTERN x4"); else if (k == NDEMO + 2) snprintf(b, sizeof b, "SWAP A/B AND X/Y: %s", swapab ? "ON" : "OFF"); else if (k == NDEMO + 3) snprintf(b, sizeof b, "RIGHT STICK: %s", stick_name[stickR]); else if (k == NDEMO + 4) snprintf(b, sizeof b, "LEFT STICK: %s", stick_name[stickL]); else strcpy(b, "QUIT"); }
-        fill(x, y, 304, i < NSLOT ? 26 : 22, i == dk ? CREAM : PANEL); text(x + 10, y + (i < NSLOT ? 5 : 3), 1, i == dk ? BG : dim ? LINE : TEXT, b); }
+        fill(x, y, 304, i < NSLOT ? 26 : 20, i == dk ? CREAM : PANEL); text(x + 10, y + (i < NSLOT ? 5 : 2), 1, i == dk ? BG : dim ? LINE : TEXT, b); }
     text(8, 437, 0, DIM, dk == NSLOT + NDEMO + 1 ? "GOES TO THE EXPORTS FOLDER, NEXT TO SAMPLES. AMBIENT SAVES THREE MINUTES." : "WHAT YOU ARE WORKING ON ALSO SAVES ITSELF, AND IS THERE WHEN YOU COME BACK.");
     hint(dk < NSLOT ? "[A] OPEN  [X] SAVE HERE" : "[A] CHOOSE");
 }
@@ -350,7 +362,7 @@ static void draw_help(void)
      {"L1 / R1","PREVIOUS / NEXT SCREEN"},{"START","PLAY / STOP"},{"HOLD L2","PADS: D-PAD AND A B X Y PLAY SOUNDS"},{"R2","RECORD WHAT YOU PLAY ON THE PADS (GRID)"},
      {"RIGHT STICK","THIS TRACK: SIDEWAYS CUTOFF, UP/DOWN RESONANCE.  CLICK = KEEP"},{"LEFT STICK","WHOLE MIX: SIDEWAYS FILTER, UP ECHO, DOWN STUTTER"},{"GLITCH + HOLD L2","EIGHT LIVE GLITCHES ON THE D-PAD AND A B X Y"},
      {"SELECT + LEFT/RIGHT","CHANGE PATTERN"},{"SELECT + UP/DOWN","CHANGE TRACK, ON ANY SCREEN"},{"SELECT + A / B","COPY / PASTE PATTERN"},
-     {"SELECT + X","DICE: NEW PATTERN FOR THIS TRACK"},{"SELECT + Y","DICE: NEW SOUND FOR THIS TRACK"},{"SELECT + L2","UNDO"},{"SELECT + R2","CLEAR THIS TRACK"},{"SELECT + L1 / R1","SLOWER / FASTER"},{"SELECT + START","HOLD FOR ONE SECOND TO QUIT"} };
+     {"SELECT + X","DICE: NEW PATTERN FOR THIS TRACK, OR RE-CHOP A BREAK"},{"SELECT + Y","DICE: NEW SOUND FOR THIS TRACK"},{"SELECT + L2","UNDO"},{"SELECT + R2","CLEAR THIS TRACK"},{"SELECT + L1 / R1","SLOWER / FASTER"},{"SELECT + START","HOLD FOR ONE SECOND TO QUIT"} };
     fill(30, 40, 580, 412, BG); box(30, 40, 580, 412, CREAM); text(50, 52, 2, CREAM, "GROOVE-36"); text(210, 66, 0, DIM, "THE BUTTONS");
     for (int i = 0; i < 16; i++) { text(50, 96 + i * 21, 1, YELLOW, l[i][0]); text(220, 98 + i * 21, 0, TEXT, l[i][1]); }
     text(50, 434, 0, DIM, "PRESS ANY BUTTON TO CLOSE");
@@ -375,8 +387,8 @@ static void draw(void)
     if (held[B_L2] && !held[B_SEL] && scr == S_GLITCH) { fill(100, 330, 500, 100, BG); box(100, 330, 500, 100, CREAM); text(112, 336, 0, DIM, "HOLD A BUTTON TO GLITCH WHAT IS PLAYING"); static const char *const k[8] = {"LEFT","UP","RIGHT","DOWN","Y","X","A","B"};
         for (int i = 0; i < 8; i++) { char b[10]; snprintf(b, 10, "%s", lane_name[i]); const int lit = EV.glnow >> i & 1; fill(110 + i * 61, 356, 58, 60, lit ? CREAM : CELL); textc(139 + i * 61, 364, 0, lit ? BG : YELLOW, k[i]); textc(139 + i * 61, 390, 0, lit ? BG : TEXT, b); } }
     if (held[B_L2] && !held[B_SEL] && (scr == S_GRID || scr == S_EVO || scr == S_DICE || scr == S_FX || scr == S_MIX)) {
-        fill(120, 366, 400, 82, BG); box(120, 366, 400, 82, trk_col(trk)); text(132, 370, 0, DIM, trk < NDRUM ? "PADS: DRUMS" : "PADS: NOTES IN THE KEY, ON THIS TRACK");
-        static const char *const k[8] = {"LEFT","UP","RIGHT","DOWN","Y","X","A","B"}; for (int i = 0; i < 8; i++) { char b[12]; if (trk < NDRUM) { track_name(i, b); b[7] = 0; } else sprintf(b, "%d", i + 1); fill(130 + i * 48, 388, 45, 52, CELL); textc(152 + i * 48, 394, 0, YELLOW, k[i]); textc(152 + i * 48, 416, 0, TEXT, b); } }
+        fill(120, 366, 400, 82, BG); box(120, 366, 400, 82, trk_col(trk)); text(132, 370, 0, DIM, is_break(trk) ? "PADS: SLICES OF THIS BREAK" : trk < NDRUM ? "PADS: DRUMS" : "PADS: NOTES IN THE KEY, ON THIS TRACK");
+        static const char *const k[8] = {"LEFT","UP","RIGHT","DOWN","Y","X","A","B"}; for (int i = 0; i < 8; i++) { char b[12]; if (is_break(trk)) sprintf(b, "%d", i * brk_slices(trk) / 8 + 1); else if (trk < NDRUM) { track_name(i, b); b[7] = 0; } else sprintf(b, "%d", i + 1); fill(130 + i * 48, 388, 45, 52, CELL); textc(152 + i * 48, 394, 0, YELLOW, k[i]); textc(152 + i * 48, 416, 0, TEXT, b); } }
     if (help) draw_help();
     if (confirm) { fill(130, 190, 380, 90, BG); box(130, 190, 380, 90, RED); textc(320, 208, 1, TEXT, confirm == 1 ? "SAVE OVER THIS SONG?" : "LEAVE THE CURRENT SONG?"); if (confirm == 2) textc(320, 228, 0, DIM, "ANYTHING NOT SAVED TO A SLOT IS LOST"); textc(320, 250, 1, YELLOW, "A = YES    B = NO"); }
     if (toast[0] && now - toast_t < 1800) { const int w = strlen(toast) * 8 + 24; fill(320 - w / 2, 422, w, 26, CREAM); textc(320, 427, 1, BG, toast); }
@@ -385,8 +397,8 @@ static void show(void) { if (!ren) return; SDL_UpdateTexture(tex, 0, fb, W * 4);
 static void progress(float f) { fill(120, 210, 400, 60, BG); box(120, 210, 400, 60, CREAM); textc(320, 218, 1, TEXT, "WRITING THE WAV FILE..."); fill(140, 246, 360, 10, CELL); fill(140, 246, 360 * f, 10, TEAL); show(); SDL_PumpEvents(); }
 
 /* ------------------------------------------------------------------ actions */
-static void listen(void) { const Step *s = cur(); eng_trigger(trk, s->on ? s->note : trk < NDRUM || trk == T_NOISE ? 60 : s->note, 105, .25f); }
-static void play_track(int t, int note, int vel) { lock(1); eng_trigger(t, note, vel, .22f); lock(0); }
+static void listen(void) { const Step *s = cur(); if (trk < NDRUM) eng_cut(trk, s->on ? s->cut : home_cut(trk, col), s->on && s->rev); eng_trigger(trk, s->on ? s->note : trk < NDRUM || trk == T_NOISE ? 60 : s->note, 105, .25f); }
+static void play_track(int t, int note, int vel) { lock(1); if (t < NDRUM && !is_break(trk)) eng_cut(t, 0, 0); eng_trigger(t, note, vel, .22f); lock(0); }
 static void change(const ParamInfo *q, int16_t *v, int b)
 {
     const int big = q->fmt == F_ENUM || q->max - q->min < 24 ? 1 : q->fmt == F_SEMI ? 12 : 10;
@@ -398,8 +410,8 @@ static void edit_field(int f, int b)
     switch (f) {
     case 0: if (syn) s->note = scale_snap(s->note + (big ? d : 12 * d), d); else { int n = s->note + (big ? d : 12 * d); s->note = n < 36 ? 36 : n > 84 ? 84 : n; } listen(); break;
     case 1: { int v = s->vel + (big ? 10 : 2) * d; s->vel = v < 1 ? 1 : v > 127 ? 127 : v; break; }
-    case 2: if (trk >= NDRUM) { int v = s->len + d; s->len = v < 1 ? 1 : v > 16 ? 16 : v; } break;
-    case 3: if (trk >= NDRUM) s->slide = up; break;
+    case 2: if (is_break(trk)) { const int n = brk_slices(trk); s->cut = (s->cut + (big && detail ? 4 * d : d) + n * 4) % n; listen(); } else if (trk >= NDRUM) { int v = s->len + d; s->len = v < 1 ? 1 : v > 16 ? 16 : v; } break;
+    case 3: if (is_break(trk)) { s->rev = up; listen(); } else if (trk >= NDRUM) s->slide = up; break;
     case 4: { int v = s->prob + (big ? 10 : 5) * d; s->prob = v < 5 ? 5 : v > 100 ? 100 : v; break; }
     default: { int v = s->ratch + d; s->ratch = v < 1 ? 1 : v > 4 ? 4 : v; }
     }
@@ -413,11 +425,11 @@ static void goto_pattern(int d)
 }
 static void pad(int b)
 {
-    static const int8_t m[B_N] = { [B_LEFT]=0,[B_UP]=1,[B_RIGHT]=2,[B_DOWN]=3,[B_Y]=4,[B_X]=5,[B_A]=6,[B_B]=7 }; const int i = m[b]; int t = trk, note = 60;
-    if (trk < NDRUM) t = i; else { note = scale_snap((trk == T_SYN1 ? 36 : 60) + PJ.g[G_ROOT] - (PJ.g[G_ROOT] > 6 ? 12 : 0), 1); for (int k = 0; k < i; k++) note = scale_snap(note + 1, 1); }
+    static const int8_t m[B_N] = { [B_LEFT]=0,[B_UP]=1,[B_RIGHT]=2,[B_DOWN]=3,[B_Y]=4,[B_X]=5,[B_A]=6,[B_B]=7 }; const int i = m[b]; int t = trk, note = 60, cut = 0;
+    if (is_break(trk)) { cut = i * brk_slices(trk) / 8; lock(1); eng_cut(trk, cut, 0); lock(0); } else if (trk < NDRUM) t = i; else { note = scale_snap((trk == T_SYN1 ? 36 : 60) + PJ.g[G_ROOT] - (PJ.g[G_ROOT] > 6 ? 12 : 0), 1); for (int k = 0; k < i; k++) note = scale_snap(note + 1, 1); }
     if (PJ.g[G_AMB] && t < NDRUM && EV.playing) { play_track(t, note, 110); return; }
     play_track(t, note, 110);
-    if (rec && EV.playing) { Step *s = &pat()->s[t][EV.pos]; step_default(t, s); s->on = 1; s->note = note; s->vel = 110; dirty = 1; }
+    if (rec && EV.playing) { Step *s = &pat()->s[t][EV.pos]; step_default(t, s); s->on = 1; s->note = note; s->vel = 110; s->cut = cut; dirty = 1; }
 }
 static void roll(void)
 {
@@ -449,6 +461,12 @@ static void export_(void)
 {
     char p[80]; time_t t = time(0); struct tm *m = localtime(&t); strftime(p, sizeof p, "exports/GROOVE %Y-%m-%d %H%M%S.wav", m);
     const int ok = export_wav(p, progress); if (ok) say("SAVED IN EXPORTS"); else say("COULD NOT WRITE THE FILE");
+}
+static void loaded(void)                                        /* a loop switches break mode on, and plays from step 1 if the track is empty */
+{
+    if (!is_loop(PJ.smp[trk])) { PJ.p[trk][P_BRK] = 0; say("LOADED ON TRACK %d", trk + 1); return; }
+    PJ.p[trk][P_BRK] = 1; int any = 0; for (int k = 0; k < pat()->len * 16; k++) any |= pat()->s[trk][k].on;
+    if (!any) { Step *s = &pat()->s[trk][0]; step_default(trk, s); s->on = 1; s->vel = 112; } say("BREAK MODE. SEE THE GRID");
 }
 static void next_preset(void) { keep(); if (is_bleep()) { say("%s", dice_bleep(trk)); listen(); return; } const int n = preset_count(trk); if (n) preset[trk] = (preset[trk] + 1) % n; preset_apply(trk, preset[trk]); say("%s", preset_name(trk, preset[trk])); listen(); }
 
@@ -483,10 +501,10 @@ static void press(int b, int repeat)
 
     switch (scr) {
     case S_GRID: { const int len = pat()->len * 16; if (col >= len) col = len - 1;
-        if (dpad && held[B_A]) { if (detail) edit_field(dfield, b); else if (cur()->on) edit_field(dx ? (trk < NDRUM ? 5 : 2) : (trk == T_SYN1 || trk == T_SYN2 ? 0 : 1), b); }
+        if (dpad && held[B_A]) { if (detail) edit_field(dfield, b); else if (cur()->on) edit_field(dx ? (trk < NDRUM ? 5 : 2) : (is_break(trk) ? 2 : trk == T_SYN1 || trk == T_SYN2 ? 0 : 1), b); }
         else if (dpad && detail && dx) dfield = (dfield + dx + 6) % 6;
         else if (dpad) { col = (col + dx + len) % len; if (dy) select_track(trk + dy); }
-        else if (b == B_A) { keep(); was_on = cur()->on; fresh = !was_on; if (fresh) { Step *s = cur(); if (trk == T_SYN1 || trk == T_SYN2) { for (int k = 1; k < len; k++) { const Step *q = &pat()->s[trk][(col - k + len) % len]; if (q->on) { s->note = q->note; break; } } } s->on = 1; if (!EV.playing) listen(); } }
+        else if (b == B_A) { keep(); was_on = cur()->on; fresh = !was_on; if (fresh) { Step *s = cur(); if (trk == T_SYN1 || trk == T_SYN2) { for (int k = 1; k < len; k++) { const Step *q = &pat()->s[trk][(col - k + len) % len]; if (q->on) { s->note = q->note; break; } } } if (is_break(trk)) s->cut = home_cut(trk, col); s->on = 1; if (!EV.playing) listen(); } }
         else if (b == B_B) listen(); else if (b == B_X) detail = !detail; else if (b == B_Y) { PJ.mute[trk] ^= 1; dirty = 1; }
         break; }
     case S_SOUND: { int n; const Row *r = rows_of(trk, &n);
@@ -529,8 +547,9 @@ static void press(int b, int repeat)
         else if (b == B_X && n < NSONG && sc < n) { keep(); memmove(&PJ.song[sc + 1], &PJ.song[sc], NSONG - sc - 1); } else if (b == B_Y && sc < n && n > 1) { keep(); memmove(&PJ.song[sc], &PJ.song[sc + 1], NSONG - sc - 1); PJ.song[NSONG - 1] = -1; }
         break; }
     case S_KITS: if (dpad) { if (dx) kcol = dx > 0 && nfile; else if (!kcol && nfold) { ka = (ka + dy + nfold) % nfold; kb = 0; open_folder(); } else if (kcol && nfile) { kb = (kb + dy + nfile) % nfile; if (!EV.playing && !repeat && load_sample(NDRUM, files[kb].path)) { lock(1); eng_preview(); lock(0); } } }
-        else if (b == B_A && !kcol && nfold) { keep(); const int g = load_kit(folds[ka].path); if (g) say("%d SOUNDS LOADED", g); else { nund--; free(und[nund]); say("NO WAV FILES IN THERE"); } }
-        else if (b == B_A && kcol && nfile) { if (trk >= NDRUM) say("PICK A DRUM TRACK WITH L2 / R2"); else { keep(); if (load_sample(trk, files[kb].path)) { listen(); say("LOADED ON TRACK %d", trk + 1); } else say("CAN'T READ THIS FILE"); } }
+        else if (b == B_A && !kcol && nfold && all_loops()) { kcol = 1; say("THESE ARE LOOPS: PICK ONE"); }
+        else if (b == B_A && !kcol && nfold) { keep(); const int g = load_kit(folds[ka].path); if (g) for (int t = 0; t < NDRUM; t++) PJ.p[t][P_BRK] = 0; if (g) say("%d SOUNDS LOADED", g); else { nund--; free(und[nund]); say("NO WAV FILES IN THERE"); } }
+        else if (b == B_A && kcol && nfile) { if (trk >= NDRUM) say("PICK A DRUM TRACK WITH L2 / R2"); else { keep(); if (load_sample(trk, files[kb].path)) { loaded(); if (!EV.playing) { lock(1); eng_cut(trk, 0, 0); eng_trigger(trk, 60, 105, .25f); lock(0); } } else say("CAN'T READ THIS FILE"); } }
         else if (b == B_B && kcol && nfile) { if (load_sample(NDRUM, files[kb].path)) { lock(1); eng_preview(); lock(0); } else say("CAN'T READ THIS FILE"); }
         break;
     default: if (dpad) { if (dx) dk = dk < NSLOT ? (dx > 0 ? NSLOT + (dk < DISK_N - NSLOT ? dk : DISK_N - NSLOT - 1) : dk) : dx < 0 ? dk - NSLOT : dk; else dk = (dk + dy + DISK_N) % DISK_N; }

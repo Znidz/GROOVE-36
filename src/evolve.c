@@ -49,6 +49,11 @@ static void mutate(int p)
         int notes = 0, last = -1; for (int i = 0; i < len; i++) { const int j = (k + i) % len; if (q->s[t][j].on) { notes++; last = j; } }
         if (!notes) continue;                                  /* an empty track stays empty */
         Step *s = &q->s[t][k]; const int syn = t == T_SYN1 || t == T_SYN2;
+        if (is_break(t)) {                                     /* a break swaps slices, and rolls now and then */
+            if (s->on && k) { if (chance(70)) s->cut = rnd() % brk_slices(t); else if (chance(50)) s->ratch = s->ratch > 1 ? 1 : 2 + rnd() % 2; else s->rev ^= 1; }
+            else if (!s->on && k % 2 == 0 && chance(50)) { *s = q->s[t][last]; s->cut = rnd() % brk_slices(t); s->ratch = 1; s->rev = 0; }
+            else continue;
+            return; }
         if (s->on) {
             const int anchor = (t == 0 && k % 8 == 0) || (t == 1 && k % 8 == 4) || (t == T_SYN1 && k == 0);        /* keep the bones of the beat */
             if (syn && chance(60)) { const int d = up_down(s->note); if (abs(d - o->s[t][k].note) < 13 || !o->s[t][k].on) s->note = d; }

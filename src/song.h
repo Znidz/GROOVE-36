@@ -9,7 +9,7 @@ extern void (*audio_lock)(int on);                       /* set by main.c */
 
 void step_default(int t, Step *s);
 void project_new(void);
-enum { NDEMO = 7 };
+enum { NDEMO = 8 };
 extern const char *const demo_name[NDEMO];
 void project_demo(int n);
 
@@ -29,6 +29,7 @@ int  scan_files(const char *dir, Entry *out, int max);
 int  load_sample(int slot, const char *path);            /* 0 = could not read it */
 int  load_kit(const char *dir);                          /* number of tracks filled */
 void reload_samples(void);
+int  is_loop(const char *path);                          /* does the name say loop, break or BPM? */
 void track_name(int t, char *out);                       /* up to 9 letters */
 
 int  project_save(const char *path);

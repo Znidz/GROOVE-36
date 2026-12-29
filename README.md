@@ -8,11 +8,11 @@ A simple step sequencer for the R36S and other 640x480 handhelds: eight sample t
 |---|---|
 | ![Sound screen](docs/sound.png) | ![Dice screen](docs/dice.png) |
 
-| Glitch | Evolve and ambient |
-|---|---|
-| ![Glitch screen](docs/glitch.png) | ![Evolve screen](docs/evolve.png) |
+| Glitch | Evolve and ambient | Break mode |
+|---|---|---|
+| ![Glitch screen](docs/glitch.png) | ![Evolve screen](docs/evolve.png) | ![A sliced break](docs/break.png) |
 
-**Early version.** Version 1 runs on an R36S. Glitch, Evolve and Ambient are new and have only been tested on an emulated ARM processor so far.
+**Early version.** Version 1 runs on an R36S. Glitch, Evolve, Ambient and Break mode are newer and have only been tested on an emulated ARM processor so far.
 
 ## Install
 
@@ -56,6 +56,18 @@ DISK has settings to swap A/B and X/Y and to choose what each stick does.
 - **SID**: Commodore 64 style: 12-bit waves, combined waves, ring modulation, sync, pulse sweeps, fast arpeggios, 6581 or 8580 flavour. An imitation written from the chip's published behaviour, not an emulator.
 - **303**: acid bass with accent and slide. Accents are steps with velocity 115 or more.
 - **BLEEP**: sweeps, hops, FM, warble, repeats and chaos. X rolls a new one.
+
+## Breaks
+
+Break mode puts a whole drum loop on one track and cuts it into slices. Each step picks a slice, so you can play the loop straight, reorder it, roll it, or turn bits of it backwards.
+
+1. On the KITS screen, pick a drum track, open **JUNGLE BREAKS** and load one. Break mode comes on by itself, and an empty track starts playing the loop.
+2. On the GRID, press **A** to place a slice. Hold A: up and down choose the slice, left and right repeat it. **X** opens the details, with pitch and backwards.
+3. **SELECT + X** re-chops the whole thing at random. Hold **L2** for slices on the pads.
+
+It follows the tempo. On the SOUND screen, FIT set to **PITCH** speeds the loop up like a record, and **STRETCH** keeps its pitch. RUN ON decides whether the loop carries on until the next step or stops after one slice.
+
+Your own loops work too. Put **BPM** and the tempo in the file name (`my break 165 BPM.wav`) and break mode comes on when you load it; otherwise switch BREAK on by hand, and set LOOP LEN if the speed is wrong. There are eight breaks included, all original.
 
 ## Glitch
 

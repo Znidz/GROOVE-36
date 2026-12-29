@@ -94,10 +94,14 @@ void preset_to(int16_t *q, int t, int i)
     q[P_FENV] = 0;
     for (const int16_t *v = p[i % n].v; *v != END; v += 2) q[v[0]] = v[1];
 }
-void preset_apply(int t, int i) { const int pan = PJ.p[t][P_PAN]; preset_to(PJ.p[t], t, i); PJ.p[t][P_PAN] = pan; }
+void preset_apply(int t, int i)
+{
+    int16_t old[P_COUNT]; memcpy(old, PJ.p[t], sizeof old); preset_to(PJ.p[t], t, i); PJ.p[t][P_PAN] = old[P_PAN];
+    if (t < NDRUM) for (int p = P_BRK; p <= P_RUN; p++) PJ.p[t][p] = old[p];     /* a break stays a break */
+}
 
 /* ------------------------------------------------------------------ demo songs */
-const char *const demo_name[NDEMO] = { "DEMO: 909 ACID", "DEMO: 808 ELECTRO", "DEMO: LINN POP", "DEMO: SID CHIP", "DEMO: BLEEP BLOOP", "DEMO: GLITCH FUNK", "DEMO: AMBIENT DRIFT" };
+const char *const demo_name[NDEMO] = { "DEMO: 909 ACID", "DEMO: 808 ELECTRO", "DEMO: LINN POP", "DEMO: SID CHIP", "DEMO: BLEEP BLOOP", "DEMO: GLITCH FUNK", "DEMO: AMBIENT DRIFT", "DEMO: JUNGLE" };
 
 /* x = hit, X = loud, o = soft, 2-4 = quick repeats, ? = plays half the time */
 static void row(int p, int t, const char *s)
@@ -107,6 +111,13 @@ static void row(int p, int t, const char *s)
         k->on = 1; k->vel = c == 'X' ? 125 : c == 'o' ? 60 : 98;
         if (c >= '2' && c <= '4') k->ratch = c - '0';
         if (c == '?') k->prob = 50; }
+}
+/* a chopped break: "step:slice" from 1; r = backwards, 2-4 after x = repeats, -n after = pitch down */
+static void chop(int p, int t, const char *s)
+{
+    int st, sl, u;
+    while (sscanf(s, " %d:%d%n", &st, &sl, &u) == 2) { s += u; Step *k = &PJ.pat[p].s[t][st]; step_default(t, k); k->on = 1; k->vel = 115; k->cut = sl - 1;
+        if (*s == 'r') { k->rev = 1; s++; } if (*s == 'x') { k->ratch = s[1] - '0'; s += 2; } if (*s == '-') k->note = 60 - strtol(s + 1, (char **)&s, 10); }
 }
 /* notes: "step:note[+length][s]" ; s = slide */
 static void tune(int p, int t, const char *s)
@@ -151,6 +162,19 @@ void project_demo(int n)
         copy(1,2); tune(2,T_SYN2,"0:84+3 3:83+3 6:79+4 12:76+2 14:79+2 16:81+3 19:84+5s 24:86+4 28:83+4s"); row(2,6,"..............................xx");
         PJ.pat[3].len = 1; row(3,1,"X..x..X..x..XXXX"); row(3,6,"..x..x..x..x...."); row(3,0,"X.......X......."); tune(3,T_SYN1,"0:43+4 4:43+4 8:43+4 12:43+4");
         song("1 1 2 3 2 3 1 4 2 3 2 3 4");
+    } else if (n == 7) {
+        g[G_BPM] = 166; g[G_VOLUME] = 84; g[G_ROOT] = 9; g[G_DUCK] = 0; g[G_DTIME] = 7; g[G_RSIZE] = 100; load_kit("kits/909");
+        load_sample(0, "kits/JUNGLE BREAKS/ROLLER 165 BPM.wav"); load_sample(1, "kits/JUNGLE BREAKS/CHOPPER 165 BPM.wav");
+        for (int t = 0; t < 2; t++) { PJ.p[t][P_BRK] = 1; PJ.p[t][P_LEVEL] = 100; PJ.p[t][P_REVERB] = 14; }
+        preset_apply(T_SYN1, 1); PJ.p[T_SYN1][P_LEVEL] = 104; PJ.p[T_SYN1][P_GLIDE] = 58; preset_apply(T_SYN2, 6); PJ.p[T_SYN2][P_LEVEL] = 66; preset_apply(T_NOISE, 2); PJ.p[7][P_LEVEL] = 60; PJ.p[7][P_REVERB] = 60;
+        for (int i = 0; i < 6; i++) PJ.pat[i].len = 2;
+        chop(0,0,"0:1"); tune(0,T_SYN2,"0:57+16 16:60+16");
+        copy(0,1); chop(1,0,"0:1 6:4 8:5 14:3 16:9 20:3 22:3 24:13 28:15x3"); tune(1,T_SYN1,"0:33+7 7:36+4s 12:33+4 16:29+7 23:31+4s 28:28+4");
+        copy(1,2); chop(2,0,"0:1 4:3 6:3x2 8:1 10:6 14:7r 16:9 18:10 22:3-5 24:1 26:3 28:3x4 30:3-12"); row(2,7,"X...............");
+        copy(1,3); chop(3,0,"0:1 4:3 8:3-3 12:3x2 16:1 18:3 20:3r 24:15 26:15x2 28:15x3 30:15x4"); gl(3,L_FILTER,"8+8"); tune(3,T_NOISE,"0:60+31");
+        copy(1,4); for (int i = 0; i < NSTEP; i++) step_default(0, &PJ.pat[4].s[0][i]); chop(4,1,"0:1 6:3 8:5 12:7 16:9 20:11 22:3x2 24:13 28:16x3"); tune(4,T_SYN2,"0:64+8 8:62+8 16:60+16");
+        copy(2,5); chop(5,1,"0:1 8:5 16:9 24:13"); PJ.p[1][P_VCF] = 0;
+        song("1 1 2 3 2 4 5 5 3 4 6 6 2 3 5 4");
     } else if (n == 5) {
         g[G_BPM] = 98; g[G_ROOT] = 4; g[G_SWING] = 18; g[G_DUCK] = 25; load_kit("kits/ROCK KIT"); preset_apply(T_SYN1, 2); preset_apply(T_SYN2, 5);
         PJ.p[1][P_REVERB] = 25; PJ.p[T_SYN2][P_LEVEL] = 66; PJ.p[4][P_LEVEL] = 84; PJ.lp[L_RETRIG][1] = 20; PJ.lp[L_STRETCH][1] = 10;
@@ -199,6 +223,18 @@ void dice_pattern(int t, int dens, int amt)
     int note = syn ? scale_snap((t == T_SYN1 ? 24 : 48) + PJ.g[G_ROOT] + 12, 1) : 60;
     const int home = note, acid = syn && PJ.p[t][P_ENGINE] == 2;
     Step bar[16];
+    if (is_break(t)) {                                         /* chop: the loop in order, with slices swapped, rolled, turned round and dropped in pitch */
+        const int sl = brk_slices(t); const float per = brk_steps(t) / sl; const int hop = per > 2 ? 2 : per < 1 ? 1 : (int)per;
+        for (int i = 0; i < n; i++) { Step *s = &p->s[t][i], d; step_default(t, &d); d.vel = 112;
+            const int home = (int)(i / per) % sl, wild = i % 16 >= 10;
+            d.on = i % 16 == 0 || (i % hop == 0 && chance(30 + dens / 2)) || (dens > 40 && chance(dens / 14)); d.cut = home;
+            if (i % 16 && chance(wild ? 60 : 38)) d.cut = rn(sl);
+            if (i % 16 && chance(wild ? 22 : 7)) d.ratch = 2 + rn(3);
+            if (i % 16 && chance(7)) d.rev = 1;
+            if (i % 16 && chance(wild ? 12 : 4)) { static const int8_t dn[5] = { -12, -7, -5, -3, 5 }; d.note = 60 + dn[rn(5)]; }
+            if (chance(amt)) *s = d; }
+        return;
+    }
     for (int i = 0; i < n; i++) {
         Step *s = &p->s[t][i], d;
         /* later bars mostly repeat the first, with small changes: that is what makes it a pattern */
@@ -242,7 +278,7 @@ static int dice_range(int t, int p, int *lo, int *hi)
     const ParamInfo *q = &PI[p]; *lo = q->min; *hi = q->max;
     const int drum = t < NDRUM, bass = t == T_SYN1;
     switch (p) {
-    case P_LEVEL: case P_PAN: case P_CHOKE: return 0;
+    case P_LEVEL: case P_PAN: case P_CHOKE: case P_BRK: case P_SLICES: case P_BARS: case P_FIT: case P_RUN: return 0;
     case P_TUNE: *lo = -7; *hi = 7; if (t == 0) { *lo = -4; *hi = 3; } break;
     case P_START: *lo = 0; *hi = chance(20) ? 30 : 0; break;
     case P_REVERSE: *hi = chance(12) && t > 1; break;
@@ -301,7 +337,8 @@ void dice_sound(int t, int amt)
 {
     if ((t == T_SYN1 || t == T_SYN2) && PJ.p[t][P_ENGINE] == 3 && amt >= 50) { dice_bleep(t); return; }
     for (int p = 0; p < P_COUNT; p++) {
-        int lo, hi; if (!track_has(t, p) || !dice_range(t, p, &lo, &hi)) continue;
+            int lo, hi; if (!track_has(t, p) || !dice_range(t, p, &lo, &hi)) continue;
+        if (is_break(t) && (p == P_START || p == P_REVERSE || p == P_DECAY || p == P_ATTACK || p == P_TUNE)) continue;   /* a break must stay a break */
         const int want = lo + rn(hi - lo + 1); int16_t *v = &PJ.p[t][p];
         if (PI[p].fmt == F_ENUM) { if (chance(amt)) *v = want; }
         else *v += (want - *v) * amt / 100;                    /* amount 100 = brand new, 20 = a nudge */
@@ -351,6 +388,26 @@ int scan_files(const char *dir, Entry *o, int max)
     closedir(d); qsort(o, n, sizeof *o, by_name); return n;
 }
 
+/* ---- loops: how long are they, and where do the hits begin? */
+int is_loop(const char *path) { const char *b = strrchr(path, '/'); b = b ? b + 1 : path; for (; *b; b++) if (!strncasecmp(b, "BPM", 3) || !strncasecmp(b, "BREAK", 5) || !strncasecmp(b, "LOOP", 4)) return 1; return 0; }
+static void study(Sample *s, const char *path)
+{
+    const int n = s->frames - 2, fr = (int)(s->rate * SR); const float sec = (float)n / fr;
+    /* a tempo in the name settles it; otherwise the number of bars that gives a likely tempo */
+    float bpm = 0; for (const char *b = path; *b; b++) if (!strncasecmp(b, "BPM", 3)) { const char *q = b; while (q > path && !isdigit((unsigned char)q[-1]) && b - q < 2) q--; const char *e = q; while (q > path && (isdigit((unsigned char)q[-1]) || q[-1] == '.')) q--; if (e > q) bpm = atof(q); }
+    s->beats = 4; if (bpm >= 50 && bpm <= 250) { const float b = roundf(sec * bpm / 60); if (b >= 1) s->beats = b; }
+    else { for (float b = 1; b <= 64; b *= 2) if (b * 60 / sec >= 88 && b * 60 / sec < 176) s->beats = b; }
+    /* 32 even pieces, each moved to the sharpest rise in level close by */
+    const int w = fr / 700 + 1, back = fr * 12 / 1000, fwd = fr * 16 / 1000;
+    for (int i = 0; i <= 32; i++) { const int g = (int64_t)n * i / 32; int best = g; float top = 0;
+        if (i && i < 32) for (int k = g - back; k < g + fwd; k += w / 2 + 1) { float a = 1e-4f, b = 0; if (k - w * 3 < 0 || k + w >= n) continue;
+            for (int j = 0; j < w; j++) b += fabsf(s->d[(k + j) * s->ch] - s->d[(k + j - 1) * s->ch]); for (int j = 1; j < w * 3; j++) a += fabsf(s->d[(k - j) * s->ch] - s->d[(k - j - 1) * s->ch]) / 3;
+            const float r = b / (a + .02f * w); if (b > .01f * w && r > 2.2f && r > top) { top = r; best = k - w / 2; } }
+        s->cut[i] = best < 0 ? 0 : best; }
+    float mx = 1e-6f, v[184]; for (int i = 0; i < 184; i++) { v[i] = 0; for (int64_t k = (int64_t)n * i / 184; k < (int64_t)n * (i + 1) / 184; k++) { const float a = fabsf(s->d[k * s->ch]); if (a > v[i]) v[i] = a; } if (v[i] > mx) mx = v[i]; }
+    for (int i = 0; i < 184; i++) s->view[i] = v[i] / mx * 255;
+}
+
 static uint32_t u32(const uint8_t *b) { return b[0] | b[1] << 8 | b[2] << 16 | (uint32_t)b[3] << 24; }
 int load_sample(int slot, const char *path)
 {
@@ -382,6 +439,7 @@ int load_sample(int slot, const char *path)
     }
     fclose(f);
     if (!s.d) return 0;
+    study(&s, path);
     audio_lock(1); eng_set_sample(slot, s); if (slot < NDRUM) snprintf(PJ.smp[slot], sizeof PJ.smp[slot], "%.250s", path); audio_lock(0);
     return 1;
 }
@@ -418,7 +476,7 @@ void dice_kit(const uint8_t *locked)
 {
     static Entry fo[MAXFOLD], f[MAXFILE]; const int nf = scan_folders(fo, MAXFOLD); if (!nf) return;
     static const char *const w[NDRUM] = {"KICK","SNARE","CLAP","RIM","HATCL","HATOP","TOM","PERC"};
-    for (int t = 0; t < NDRUM; t++) if (!locked[t]) for (int tries = 0; tries < 20; tries++) {
+    for (int t = 0; t < NDRUM; t++) if (!locked[t] && !is_break(t)) for (int tries = 0; tries < 20; tries++) {
         const int n = scan_files(fo[rn(nf)].path, f, MAXFILE); int c[64], k = 0;
         for (int i = 0; i < n && k < 64; i++) if (has_word(f[i].name, w[t])) c[k++] = i;
         if (k && load_sample(t, f[c[rn(k)]].path)) break; }
@@ -432,7 +490,8 @@ void track_name(int t, char *o)
     while (isdigit((unsigned char)*s) || *s == ' ' || *s == '_' || *s == '-') s++;
     if (!*s || *s == '.') s = b;
     if (!strncmp(s, "PERC ", 5)) s += 5;
-    int n = 0; while (*s && *s != '.' && n < 9) { const unsigned char c = *s++; o[n++] = c < 32 || c > 126 ? '?' : toupper(c); } o[n] = 0;
+    const char *end = strstr(s, "BPM"); if (end) while (end > s && !isalpha((unsigned char)end[-1])) end--;       /* ROLLER 165 BPM is just ROLLER */
+    int n = 0; while (*s && *s != '.' && n < 9 && !(end && end > b && s >= end)) { const unsigned char c = *s++; o[n++] = c < 32 || c > 126 ? '?' : toupper(c); } o[n] = 0;
     if (!strcmp(o, "HATCL")) strcpy(o, "CL HAT"); if (!strncmp(o, "HATOP", 5)) strcpy(o, "OP HAT");
 }
 
@@ -448,7 +507,7 @@ int project_save(const char *path)
         for (int p = 0; p < P_COUNT; p++) if (track_has(t, p)) fprintf(f, "p %d %d %s\n", t, PJ.p[t][p], PI[p].name); }
     for (int i = 0; i < NPAT; i++) { fprintf(f, "l %d %d\n", i, PJ.pat[i].len);
         for (int l = 0; l < NLANE; l++) for (int k = 0; k < 16; k++) if (PJ.pat[i].gl[l][k]) fprintf(f, "b %d %d %d %d\n", i, l, k, PJ.pat[i].gl[l][k]);
-        for (int t = 0; t < NTRK; t++) for (int k = 0; k < NSTEP; k++) { const Step *s = &PJ.pat[i].s[t][k]; if (s->on) fprintf(f, "n %d %d %d %d %d %d %d %d %d\n", i, t, k, s->note, s->vel, s->len, s->slide, s->prob, s->ratch); } }
+        for (int t = 0; t < NTRK; t++) for (int k = 0; k < NSTEP; k++) { const Step *s = &PJ.pat[i].s[t][k]; if (s->on) fprintf(f, "n %d %d %d %d %d %d %d %d %d %d %d\n", i, t, k, s->note, s->vel, s->len, s->slide, s->prob, s->ratch, s->cut, s->rev); } }
     for (int l = 0; l < NLANE; l++) for (int i = 0; i < NLP; i++) fprintf(f, "q %d %d %d\n", l, i, PJ.lp[l][i]);
     for (int i = 0; i < NSONG && PJ.song[i] >= 0; i++) fprintf(f, "o %d %d\n", i, PJ.song[i]);
     fprintf(f, "x %d %d\nend\n", PJ.songmode, EV.pat);
@@ -461,15 +520,15 @@ int project_load(const char *path)
     FILE *f = fopen(path, "r"); if (!f) return 0;
     char ln[400]; if (!fgets(ln, sizeof ln, f) || strncmp(ln, "GROOVE36", 8)) { fclose(f); return 0; }
     audio_lock(1); eng_stop(); project_new(); PJ.song[0] = -1;
-    while (fgets(ln, sizeof ln, f)) { ln[strcspn(ln, "\r\n")] = 0; int a, b, c, n = 0, v[9];
+    while (fgets(ln, sizeof ln, f)) { ln[strcspn(ln, "\r\n")] = 0; int a, b, c, n = 0, v[11] = {0};
         switch (ln[0]) {
         case 'g': if (sscanf(ln, "g %d %n", &a, &n) == 1 && n) for (int i = 0; i < G_COUNT; i++) if (!strcmp(ln + n, GI[i].name)) PJ.g[i] = lim(a, GI[i].min, GI[i].max); break;
         case 'm': if (sscanf(ln, "m %d %d %d", &a, &b, &c) == 3 && a >= 0 && a < NTRK) { PJ.mute[a] = !!b; PJ.solo[a] = !!c; } break;
         case 's': if (sscanf(ln, "s %d %n", &a, &n) == 1 && n && a >= 0 && a < NDRUM) snprintf(PJ.smp[a], 256, "%.250s", ln + n); break;
         case 'p': if (sscanf(ln, "p %d %d %n", &a, &b, &n) == 2 && n && a >= 0 && a < NTRK) for (int i = 0; i < P_COUNT; i++) if (!strcmp(ln + n, PI[i].name)) PJ.p[a][i] = lim(b, PI[i].min, PI[i].max); break;
         case 'l': if (sscanf(ln, "l %d %d", &a, &b) == 2 && a >= 0 && a < NPAT) PJ.pat[a].len = lim(b, 1, 4); break;
-        case 'n': if (sscanf(ln, "n %d %d %d %d %d %d %d %d %d", v,v+1,v+2,v+3,v+4,v+5,v+6,v+7,v+8) == 9 && v[0] >= 0 && v[0] < NPAT && v[1] >= 0 && v[1] < NTRK && v[2] >= 0 && v[2] < NSTEP)
-            PJ.pat[v[0]].s[v[1]][v[2]] = (Step){1, lim(v[3],12,108), lim(v[4],1,127), lim(v[5],1,16), !!v[6], lim(v[7],0,100), lim(v[8],1,4)}; break;
+        case 'n': if (sscanf(ln, "n %d %d %d %d %d %d %d %d %d %d %d", v,v+1,v+2,v+3,v+4,v+5,v+6,v+7,v+8,v+9,v+10) >= 9 && v[0] >= 0 && v[0] < NPAT && v[1] >= 0 && v[1] < NTRK && v[2] >= 0 && v[2] < NSTEP)
+            PJ.pat[v[0]].s[v[1]][v[2]] = (Step){1, lim(v[3],12,108), lim(v[4],1,127), lim(v[5],1,NSTEP), !!v[6], lim(v[7],0,100), lim(v[8],1,4), lim(v[9],0,31), !!v[10]}; break;
         case 'b': if (sscanf(ln, "b %d %d %d %d", v,v+1,v+2,v+3) == 4 && v[0] >= 0 && v[0] < NPAT && v[1] >= 0 && v[1] < NLANE && v[2] >= 0 && v[2] < 16) PJ.pat[v[0]].gl[v[1]][v[2]] = lim(v[3], 1, 16 - v[2]); break;
         case 'q': if (sscanf(ln, "q %d %d %d", v,v+1,v+2) == 3 && v[0] >= 0 && v[0] < NLANE && v[1] >= 0 && v[1] < NLP) PJ.lp[v[0]][v[1]] = lim(v[2], LI[v[0]][v[1]].min, LI[v[0]][v[1]].max); break;
         case 'o': if (sscanf(ln, "o %d %d", &a, &b) == 2 && a >= 0 && a < NSONG) PJ.song[a] = lim(b, 0, NPAT-1); break;
