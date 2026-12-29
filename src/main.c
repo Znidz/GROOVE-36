@@ -449,13 +449,20 @@ static void roll(void)
 }
 static void save_prefs(void) { FILE *f = fopen("projects/prefs", "w"); if (f) { fprintf(f, "%d %d %d\n", swapab, stickR, stickL); fclose(f); } }
 static void autosave(void) { if (dirty && project_save("projects/autosave.g36")) dirty = 0; }
+static int was_on, fresh, live_btn;                               /* live_btn: buttons now holding a glitch */
+static void fresh_start(void)                                   /* working settings that are not part of a song go back to normal too */
+{
+    memset(EV.lock, 0, sizeof EV.lock); memset(preset, 0, sizeof preset); dens = 50; amount = 70; rec = 0; EV.glive = live_btn = 0;
+    trk = col = mx = sc = px = py = fx_ = fy = gx = gy = gset = sx_ = sy_ = ex = ey = detail = dfield = dice_row = 0;
+    lock(1); eng_reset_fx(); lock(0);
+}
 static void disk_go(void)                                       /* the choice was confirmed */
 {
     lock(1); eng_stop(); lock(0); keep();
     if (dk < NSLOT) { if (!project_load(slot_path(dk))) { say("COULD NOT OPEN IT"); return; } say("SONG %02d OPENED", dk + 1); }
     else if (dk < NSLOT + NDEMO) { project_demo(dk - NSLOT); PJ.songmode = 1; say("PRESS START"); }
     else { lock(1); project_new(); lock(0); load_kit("kits/808"); say("EMPTY SONG"); }
-    col = 0; sc = 0; scr = S_GRID; dirty = 1;
+    fresh_start(); scr = S_GRID; dirty = 1;
 }
 static void export_(void)
 {
@@ -471,7 +478,6 @@ static void loaded(void)                                        /* a loop switch
 static void next_preset(void) { keep(); if (is_bleep()) { say("%s", dice_bleep(trk)); listen(); return; } const int n = preset_count(trk); if (n) preset[trk] = (preset[trk] + 1) % n; preset_apply(trk, preset[trk]); say("%s", preset_name(trk, preset[trk])); listen(); }
 
 /* ------------------------------------------------------------------ buttons */
-static int was_on, fresh, live_btn;                               /* live_btn: buttons now holding a glitch */
 static void toggle(int g, const char *n) { PJ.g[g] ^= 1; if (g == G_AMB || g == G_EVON) { lock(1); if (g == G_EVON) evo_reset(); else if (PJ.g[G_AMB]) amb_new(rand()); lock(0); } dirty = 1; say("%s %s", n, PJ.g[g] ? "ON" : "OFF"); }
 static void press(int b, int repeat)
 {

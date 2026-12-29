@@ -119,6 +119,7 @@ float eng_song_seconds(void);
 
 /* glitch.c */
 void glitch_reset(void);
+void glitch_clear(void);                                 /* and forget everything it has heard */
 void glitch_step(int step);                              /* a new step begins */
 float glitch_run(float *L, float *R, int n);             /* returns how wet the sound is, 0..1 */
 

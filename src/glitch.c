@@ -42,6 +42,8 @@ static int livewas;
 
 void glitch_reset(void) { for (int l = 0; l < NLANE; l++) { La[l].on = La[l].held = 0; } livewas = 0; EV.glive = 0; EV.glnow = 0; }
 
+void glitch_clear(void) { glitch_reset(); for (int l = 0; l < NLANE; l++) La[l].env = 0; memset(buf, 0, sizeof buf); }
+
 static const float rates[7] = { 2, 1, 2/3.f, .5f, 1/3.f, .25f, .125f }, slices[5] = { .5f, 1, 2, 4, 8 };
 
 static void begin(int l, float steps, int held)

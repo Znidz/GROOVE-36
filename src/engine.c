@@ -466,8 +466,10 @@ static float st_buf[2][SR]; static int st_w, st_len, st_pos;   /* stutter */
 
 void eng_reset_fx(void)
 {
+    glitch_clear();
+    for (int t = 0; t < NTRK + NPREV; t++) { V[t].on = V[t].rat_left = 0; V[t].res[0] = V[t].res[1] = 0; }      /* notes still ringing stop as well */
     memset(dl, 0, sizeof dl); memset(cb, 0, sizeof cb); memset(cs, 0, sizeof cs); memset(ab, 0, sizeof ab);
-    memset(pre, 0, sizeof pre); memset(mf, 0, sizeof mf); dlp[0] = dlp[1] = menv = duck = 0;
+    memset(pre, 0, sizeof pre); memset(mf, 0, sizeof mf); dlp[0] = dlp[1] = rhp[0] = rhp[1] = menv = duck = 0;
 }
 
 static float step_len(void) { return SR * 15.f / PJ.g[G_BPM]; }
