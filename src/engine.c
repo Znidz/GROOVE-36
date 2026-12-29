@@ -136,10 +136,11 @@ void defaults_to(int16_t *p, int t)
 
 static const uint16_t scales[8] = { 0xFFF, 0x5AD, 0xAB5, 0x4A9, 0x295, 0x6AD, 0x5AB, 0x4E9 };
 int scale_snap(int n, int dir) { return snap_in(PJ.g[G_SCALE], n, dir); }
-int snap_in(int scale, int n, int dir)
+int snap_in(int scale, int n, int dir) { return snap_key(scale, PJ.g[G_ROOT], n, dir); }
+int snap_key(int scale, int root, int n, int dir)
 {
     const uint16_t m = scales[scale];
-    for (int i = 0; i < 12 && !((m >> ((n + 120 - PJ.g[G_ROOT]) % 12)) & 1); i++) n += dir;
+    for (int i = 0; i < 12 && !((m >> ((n + 120 - root) % 12)) & 1); i++) n += dir;
     return n < 12 ? 12 : n > 108 ? 108 : n;
 }
 
@@ -265,8 +266,8 @@ static void sid_render(Voice *v, const int16_t *p, float *L, int n, float note, 
         const float y = s * (w >= 4 ? .22f : .13f); v->nb[0] += (y - v->nb[0]) * .002f; L[i] = y - v->nb[0];   /* keep it centred */
     }
 }
-static const int8_t arps[9][4] = { {0}, {0,12}, {0,7,12}, {0,3,7}, {0,4,7}, {0,3,7,10}, {0,4,7,11}, {0,5,7}, {0,3,6} };
-static const uint8_t arpn[9] = { 1, 2, 3, 3, 3, 4, 4, 3, 3 };
+const int8_t arps[9][4] = { {0}, {0,12}, {0,7,12}, {0,3,7}, {0,4,7}, {0,3,7,10}, {0,4,7,11}, {0,5,7}, {0,3,6} };
+const uint8_t arpn[9] = { 1, 2, 3, 3, 3, 4, 4, 3, 3 };
 
 /* ---- the bleep and bloop engine: one tone that sweeps, hops, warbles and repeats, with a second tone for FM */
 static void bleep_render(Voice *v, const int16_t *p, float *L, int n, float note)
@@ -277,7 +278,8 @@ static void bleep_render(Voice *v, const int16_t *p, float *L, int n, float note
     const float sweep = p[P_BSWEEP] + ch * r[0] * 36, stime = time_of(p[P_BSWTIME]) * .3f * powf(4, ch * r[1]);
     float nt = note + sweep * expf(-t / stime);
     if (p[P_BJUMP] && t > time_of(p[P_BJTIME])) nt += p[P_BJUMP];
-    nt += roundf(ch * r[2] * 12) + p[P_BWARB] / 127.f * 9 * sinf(2 * PI_F * fmodf(t0 * (2 + p[P_BWSPD] * p[P_BWSPD] * .004f), 1));
+    const int hop = roundf(ch * r[2] * 12), at = v->target + hop;        /* chaos hops to other notes of the key */
+    nt += (hop ? key_near(at) - v->target : 0) + p[P_BWARB] / 127.f * 9 * sinf(2 * PI_F * fmodf(t0 * (2 + p[P_BWSPD] * p[P_BWSPD] * .004f), 1));
     const float d1 = clampf(440 * powf(2, (nt - 69) / 12), 10, 14000) / SR, d2 = clampf(d1 * p[P_BRATIO] / 8.f, 0, .45f);
     const float fm = p[P_BFM] * p[P_BFM] / 16129.f * 1.6f * (1 + ch * r[1]) * (.35f + .65f * v->env);
     const float dip = rep > 0 ? fminf(1, fminf(t * 400, (rep - t) * 400 + .05f)) : 1;    /* a tiny gap between repeats, so they don't click */

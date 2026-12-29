@@ -83,7 +83,7 @@ Eight effects, one lane each: retrigger, tape stop, reverse, shuffle, stretch, g
 
 ## Evolve and ambient
 
-**Evolve** changes the pattern a little at a time while it plays, and lets the sounds wander. Your original is not touched: **B** goes back to it, **X** keeps the version you hear. Tracks locked on the DICE screen are left alone. Changed steps have a green mark on the GRID screen.
+**Evolve** changes the pattern a little at a time while it plays, and lets the sounds wander. Your original is not touched: **B** goes back to it, **X** keeps the version you hear. New notes stay in key, arpeggios and chords included. That is KEY and SCALE on the EFFECTS screen, or a key worked out from your own notes if SCALE is ALL or your notes do not fit it. The EVOLVE screen shows which key is in use. Tracks locked on the DICE screen are left alone. Changed steps have a green mark on the GRID screen.
 
 **Ambient** makes slow music by itself, in the key set on EFFECTS. Pick a mood (Calm, Dark, Space, Rain, Machine), and press **Y** for a new piece. Drums are off unless you choose otherwise. There is a sleep timer, and SHIMMER and FREEZE for the reverb, which work on any song.
 

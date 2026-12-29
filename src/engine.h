@@ -131,12 +131,16 @@ void evo_reset(void);                                    /* forget all changes *
 void evo_step(int step);
 const Step *eng_cell(int pat, int t, int k);             /* the step as it sounds now */
 int  evo_changes(int pat);
+int  evo_key(int *root);                                 /* the key changes are made in: returns the scale, sets the root */
+int  evo_key_guessed(void);                              /* 1 = worked out from the notes, not from the setting */
+int  key_near(int note);                                 /* the closest note in that key */
 void evo_keep(void);                                     /* write the changes into the song */
 void evo_params(int16_t dst[NTRK][P_COUNT]);
 void amb_new(uint32_t seed);
 void amb_step(void);
 void amb_render(float *L, float *R, float *rev, int n);
 /* engine.c, for the two files above */
+extern const int8_t arps[9][4]; extern const uint8_t arpn[9];
 void eng_voice(int t, int note, int vel, int gate, int slide);
 int  eng_audible(int t);
 float eng_step_len(void);
@@ -146,6 +150,7 @@ void preset_to(int16_t *p, int t, int i);
 void defaults_to(int16_t *p, int t);
 void track_defaults(int t);
 int  track_has(int t, int p);
+int  snap_key(int scale, int root, int note, int dir);
 int  snap_in(int scale, int note, int dir);
 int  scale_snap(int note, int dir);                      /* next allowed note */
 #endif

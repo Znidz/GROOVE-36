@@ -14,8 +14,10 @@
 static Pattern now_[NPAT], base[NPAT]; static uint8_t have[NPAT];
 static double clock_;                                          /* bars played, for the slow movements */
 static int steps_;
+static int key_sc = 1, key_root = 9, key_guess, key_sum = -1;       /* the key changes are made in: scale, root, worked out from the notes?, last one used */
+static void find_key(void);
 
-void evo_reset(void) { memset(have, 0, sizeof have); clock_ = 0; steps_ = 0; }
+void evo_reset(void) { memset(have, 0, sizeof have); clock_ = 0; steps_ = 0; key_sum = -1; find_key(); }
 static int chance(int pc) { return (int)(rnd() % 100) < pc; }
 static int same(const Step *a, const Step *b) { return a->on == b->on && (!a->on || !memcmp(a, b, sizeof *a)); }
 
@@ -34,7 +36,50 @@ int evo_changes(int p)
     return n;
 }
 
-static int up_down(int note) { const int d = chance(50) ? 1 : -1; int n = scale_snap(note + d, d); if (chance(35)) n = scale_snap(n + d, d); return n; }
+/* ---- staying in key
+ * Normally that is KEY and SCALE from the EFFECTS screen. If SCALE is "ALL", or a good part of the tune
+ * does not fit the setting, the key is worked out from the notes that were written. */
+
+static int in_key(int n) { return snap_key(key_sc, key_root, n, 1) == n; }
+static void find_key(void)
+{
+    int seen[12] = {0}, total = 0, low = 999, first = -1; const int set = PJ.g[G_SCALE], root = PJ.g[G_ROOT];
+    for (int p = 0; p < NPAT; p++) for (int t = T_SYN1; t <= T_SYN2; t++) for (int k = 0; k < PJ.pat[p].len * 16; k++) { const Step *s = &PJ.pat[p].s[t][k];
+        if (s->on) { seen[s->note % 12] += s->len > 4 ? 4 : s->len; total += s->len > 4 ? 4 : s->len; if (s->note < low) { low = s->note; first = s->note % 12; } } }
+    int out = 0; for (int i = 0; i < 12; i++) if (snap_key(set, root, 60 + i, 1) != 60 + i) out += seen[i];
+    key_sc = set; key_root = root; key_guess = 0;
+    if ((!set || out * 5 > total) && total) {                  /* try every minor and major key: most notes inside wins, then the one built on the lowest or most common note */
+        int best = -1; for (int m = 1; m <= 2; m++) for (int q = 0; q < 12; q++) { int v = 0; for (int i = 0; i < 12; i++) if (snap_key(m, q, 60 + i, 1) == 60 + i) v += seen[i] * 100;
+            v += seen[q] * 9 + seen[(q + 7) % 12] * 3 + (q == first ? 12 : 0) + (q == root ? 4 : 0) + (m == 1); if (v > best) { best = v; key_sc = m; key_root = q; } }
+        key_guess = 1; }
+    if (!key_sc) key_sc = 1;
+}
+int evo_key(int *root) { if (!EV.playing) find_key(); *root = key_root; return key_sc; }     /* stopped: show the key as it is set now */
+int evo_key_guessed(void) { return key_guess; }
+int key_near(int n)
+{
+    if (!PJ.g[G_EVON] && !PJ.g[G_AMB]) return n;                /* only when the music changes by itself */
+    const int ev = PJ.g[G_EVON] && !PJ.g[G_AMB], sc = ev ? key_sc : PJ.g[G_SCALE] ? PJ.g[G_SCALE] : 1, ro = ev ? key_root : PJ.g[G_ROOT];
+    const int a = snap_key(sc, ro, n, 1), b = snap_key(sc, ro, n, -1); return a - n < n - b ? a : b;
+}
+/* Does everything this synth plays along with the note fit as well: the arpeggio, and a second oscillator tuned apart? */
+static int all_in_key(int t, int n)
+{
+    const int16_t *p = PJ.p[t]; const int e = p[P_ENGINE], a = e < 3 ? p[P_ARP] : 0;
+    for (int i = 0; i < arpn[a]; i++) { if (!in_key(n + arps[a][i])) return 0; if (e == 0 && p[P_MIX] > 12 && p[P_MIX] < 115 && !in_key(n + arps[a][i] + p[P_INTERVAL])) return 0; }
+    return e != 3 || !p[P_BJUMP] || in_key(n + p[P_BJUMP]);
+}
+static int up_down(int t, int note)                            /* a step or two up or down, to a note where all of it fits */
+{
+    const int d = chance(50) ? 1 : -1, hops = 1 + chance(35); int n = note, plain = 0, got = 0, fit = 0;
+    for (int i = 0; i < 14; i++) { n = snap_key(key_sc, key_root, n + d, d); if (!plain) plain = n; if (n <= 24 || n >= 100) break; if (all_in_key(t, n)) { fit = n; if (++got == hops) break; } }
+    return fit ? fit : in_key(note) ? note : plain;            /* nothing near fits completely: leave the note where it is */
+}
+static void follow_key(void)                                   /* once a step: if the key changed, bring earlier changes along */
+{
+    find_key(); const int sum = key_sc * 16 + key_root; if (sum == key_sum) return; const int first = key_sum < 0; key_sum = sum; if (first) return;
+    for (int p = 0; p < NPAT; p++) if (have[p]) for (int t = T_SYN1; t <= T_SYN2; t++) for (int k = 0; k < NSTEP; k++) { Step *s = &now_[p].s[t][k]; if (s->on && !same(s, &PJ.pat[p].s[t][k]) && (!PJ.pat[p].s[t][k].on || s->note != PJ.pat[p].s[t][k].note)) s->note = key_near(s->note); }
+}
 
 static void mutate(int p)
 {
@@ -56,14 +101,14 @@ static void mutate(int p)
             return; }
         if (s->on) {
             const int anchor = (t == 0 && k % 8 == 0) || (t == 1 && k % 8 == 4) || (t == T_SYN1 && k == 0);        /* keep the bones of the beat */
-            if (syn && chance(60)) { const int d = up_down(s->note); if (abs(d - o->s[t][k].note) < 13 || !o->s[t][k].on) s->note = d; }
+            if (syn && chance(60)) { const int d = up_down(t, s->note); if (abs(d - o->s[t][k].note) < 13 || !o->s[t][k].on) s->note = d; }
             else if (chance(30)) s->vel = 60 + rnd() % 60;
             else if (!syn && chance(35)) s->ratch = s->ratch > 1 ? 1 : 2 + rnd() % 2;
-            else if (!anchor && notes > 2) { Step x = *s; s->on = 0; if (chance(60)) { Step *z = &q->s[t][(k + (chance(50) ? 1 : len - 1)) % len]; if (!z->on) *z = x; } }
+            else if (!anchor && notes > 2) { Step x = *s; s->on = 0; if (syn && !in_key(x.note)) x.note = key_near(x.note); if (chance(60)) { Step *z = &q->s[t][(k + (chance(50) ? 1 : len - 1)) % len]; if (!z->on) *z = x; } }
             else continue;
         } else {
             if (notes * 2 > len || (t == 0 && chance(70)) || chance(40)) continue;
-            *s = q->s[t][last]; s->vel = 50 + rnd() % 35; s->ratch = 1; s->prob = 100; s->len = 1; if (syn) s->note = up_down(s->note); else s->note = q->s[t][last].note;
+            *s = q->s[t][last]; s->vel = 50 + rnd() % 35; s->ratch = 1; s->prob = 100; s->len = 1; if (syn) s->note = up_down(t, s->note); else s->note = q->s[t][last].note;
         }
         return;
     }
@@ -75,12 +120,13 @@ void evo_step(int step)
     clock_ += 1 / 16.0; steps_++;
     if (!PJ.g[G_EVON]) return;
     sync_(EV.pat); (void)step;
+    follow_key();
     if (PJ.g[G_EVNOTE] && steps_ % every[PJ.g[G_EVERY]] == 0) for (int i = 0; i <= PJ.g[G_EVNOTE] / 22; i++) mutate(EV.pat);
 }
 
 /* ------------------------------------------------------------------ evolve: sounds */
 /* Two slow waves at unrelated speeds for every setting: it wanders, but always comes back past home. */
-static const struct { uint8_t p, range; } wander[] = { {P_CUTOFF,34}, {P_RESO,24}, {P_FENV,14}, {P_FDECAY,22}, {P_DECAY,14}, {P_PAN,34}, {P_DELAY,34}, {P_REVERB,34}, {P_DETUNE,24}, {P_PW,34}, {P_MIX,30}, {P_LDEPTH,16}, {P_BFM,24}, {P_BWARB,18}, {P_BSWEEP,10}, {P_LEVEL,7} };
+static const struct { uint8_t p, range; } wander[] = { {P_CUTOFF,34}, {P_RESO,24}, {P_FENV,14}, {P_FDECAY,22}, {P_DECAY,14}, {P_PAN,34}, {P_DELAY,34}, {P_REVERB,34}, {P_DETUNE,10}, {P_PW,34}, {P_MIX,30}, {P_LDEPTH,16}, {P_BFM,24}, {P_BWARB,18}, {P_BSWEEP,10}, {P_LEVEL,7} };
 
 static int16_t amb_p[3][P_COUNT]; static int amb_mood = -1;
 static void amb_sounds(void);
@@ -100,6 +146,7 @@ void evo_params(int16_t d[NTRK][P_COUNT])
     for (int t = 0; t < NTRK; t++) { if (EV.lock[t]) continue;
         const int low = t == 0 || t == T_SYN1;                 /* kick and bass stay in the middle, and dry */
         for (int i = 0; i < 16; i++) { const int p = wander[i].p; if (!track_has(t, p)) continue;
+            if (p == P_BSWEEP || p == P_BWARB || (p == P_LDEPTH && d[t][P_LDEST] == 2)) continue;      /* these would pull it out of tune */
             if (low && (p == P_PAN || p == P_REVERB || p == P_DELAY)) continue;
             if (t < NDRUM && p == P_DECAY && d[t][p] >= 127) continue;
             const int v = d[t][p] + off[t][i]; d[t][p] = v < PI[p].min ? PI[p].min : v > PI[p].max ? PI[p].max : v; } }
@@ -135,6 +182,7 @@ static void amb_sounds(void)
     const int m = amb_mood = PJ.g[G_AMOOD]; int16_t *a = amb_p[0], *b = amb_p[1], *c = amb_p[2];
     preset_to(a, T_SYN1, mood[m].s1); preset_to(b, T_SYN2, mood[m].s2); preset_to(c, T_NOISE, mood[m].nz);
     a[P_ATTACK] = 55; a[P_RELEASE] = 85; a[P_SUSTAIN] = 100; a[P_DECAY] = 90; a[P_REVERB] = 45; a[P_LEVEL] = 66; a[P_VCF] = 2; a[P_CUTOFF] = 44; a[P_FENV] = 4; a[P_DRIVE] = 0; a[P_ENGINE] = m == 4 ? 1 : 0;
+    if (m == 0) b[P_INTERVAL] = 24;                            /* an octave overtone: a fifth would leave the key on some notes */
     b[P_RELEASE] = 82; b[P_DECAY] = m == 4 ? 50 : 84; b[P_DELAY] = 80; b[P_REVERB] = 100; b[P_LEVEL] = m == 1 ? 60 : 68; b[P_SUSTAIN] = 0;
     if (m == 3) { b[P_DECAY] = 58; b[P_OSC1] = 3; b[P_OSC2] = 3; }
     if (m == 4) { b[P_CHAOS] = 40; b[P_LEVEL] = 58; }
