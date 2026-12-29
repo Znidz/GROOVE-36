@@ -34,7 +34,10 @@ enum { P_TUNE, P_START, P_REVERSE, P_CHOKE,
 enum { G_DTIME, G_DFB, G_DTONE, G_DPING, G_DWOB, G_DLEVEL,
        G_RSIZE, G_RDAMP, G_RPRE, G_RWIDTH, G_RLOCUT, G_RLEVEL,
        G_FILTER, G_DRIVE, G_COMP, G_DUCK, G_CRUSH, G_VOLUME,
-       G_BPM, G_SWING, G_STEPS, G_SCALE, G_ROOT, G_CLICK, G_COUNT };
+       G_BPM, G_SWING, G_STEPS, G_SCALE, G_ROOT, G_CLICK,
+       G_GLON, G_GLTO, G_GLAUTO, G_GLMIX,
+       G_EVON, G_EVERY, G_EVNOTE, G_EVSOUND, G_EVSTRAY,
+       G_AMB, G_AMOOD, G_ABUSY, G_APACE, G_ADRUM, G_ASLEEP, G_SHIMMER, G_FREEZE, G_COUNT };
 
 enum { F_NUM, F_PCT, F_SIGNED, F_SEMI, F_HZ, F_TIME, F_ENUM, F_PAN, F_DECAY };
 
@@ -51,12 +54,21 @@ typedef struct {
     uint8_t ratch;              /* 1..4 quick repeats inside the step       */
 } Step;
 
-typedef struct { Step s[NTRK][NSTEP]; uint8_t len; } Pattern;
+/* The glitch effects: one lane each, run in this order. */
+enum { L_RETRIG, L_TAPE, L_REVERSE, L_SHUFFLE, L_STRETCH, L_GATE, L_CRUSH, L_FILTER, NLANE };
+#define NLP 4                    /* settings per lane; the last one is always MIX */
+extern const char *const lane_name[NLANE], *const lane_help[NLANE];
+extern const ParamInfo LI[NLANE][NLP];
+
+typedef struct { Step s[NTRK][NSTEP]; uint8_t len;
+                 uint8_t gl[NLANE][16];   /* glitch blocks: length in steps where one starts, else 0 */
+               } Pattern;
 
 typedef struct {
     Pattern pat[NPAT];
     int16_t p[NTRK][P_COUNT];
     int16_t g[G_COUNT];
+    int16_t lp[NLANE][NLP];     /* settings of the glitch lanes             */
     uint8_t mute[NTRK], solo[NTRK];
     int8_t  song[NSONG];        /* pattern numbers, -1 = end                */
     uint8_t songmode;
@@ -72,6 +84,10 @@ typedef struct {                /* what the screen may look at / ask for    */
     volatile float cx, cy;      /* stick: cutoff and resonance of track ltrk */
     volatile float lx, ly;      /* stick: LFO depth and pitch of track ltrk */
     volatile int ltrk;
+    uint8_t lock[NTRK];         /* tracks that dice and evolve leave alone  */
+    volatile int glive;         /* glitch lanes held by hand, one bit each  */
+    volatile int glnow;         /* glitch lanes sounding now                */
+    volatile float sleep_left;  /* seconds, <0 = no timer                   */
     volatile int scope_w; float scope[1024];
 } EngineView;
 
@@ -90,7 +106,34 @@ void eng_preview(void);
 const Sample *eng_sample(int slot);
 float eng_song_seconds(void);
 
+/* glitch.c */
+void glitch_reset(void);
+void glitch_step(int step);                              /* a new step begins */
+float glitch_run(float *L, float *R, int n);             /* returns how wet the sound is, 0..1 */
+
+/* evolve.c */
+typedef struct { int len, pos; uint8_t dot[64]; } AmbLoop; /* for the picture: dot = a note lives here */
+extern AmbLoop amb_loop[4];
+extern char amb_chord[24];
+void evo_reset(void);                                    /* forget all changes */
+void evo_step(int step);
+const Step *eng_cell(int pat, int t, int k);             /* the step as it sounds now */
+int  evo_changes(int pat);
+void evo_keep(void);                                     /* write the changes into the song */
+void evo_params(int16_t dst[NTRK][P_COUNT]);
+void amb_new(uint32_t seed);
+void amb_step(void);
+void amb_render(float *L, float *R, float *rev, int n);
+/* engine.c, for the two files above */
+void eng_voice(int t, int note, int vel, int gate, int slide);
+int  eng_audible(int t);
+float eng_step_len(void);
+/* song.c */
+void preset_to(int16_t *p, int t, int i);
+
+void defaults_to(int16_t *p, int t);
 void track_defaults(int t);
 int  track_has(int t, int p);
+int  snap_in(int scale, int note, int dir);
 int  scale_snap(int note, int dir);                      /* next allowed note */
 #endif

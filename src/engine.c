@@ -1,12 +1,11 @@
 /* GROOVE-36 - engine.c : sequencer, sampler, synths, noise, filters, LFOs, effects. GPL-3.0-or-later. */
 #include "engine.h"
+#include "dsp.h"
 #include "x0x/rx_acid.h"         /* the 303 voice: ReplicantX0X by DanimanX, MIT licence */
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define PI_F 3.14159265f
-#define CH 16                    /* sound is made in chunks of up to 16 samples */
 
 Project PJ; EngineView EV;
 
@@ -31,6 +30,13 @@ static const char *const nArp[]   = {"OFF","OCTAVE","FIFTH","MINOR","MAJOR","MIN
 static const char *const nCh[]    = {"OFF","A","B","C"};
 static const char *const nSc[]    = {"ALL","MINOR","MAJOR","MIN PENTA","MAJ PENTA","DORIAN","PHRYGIAN","BLUES"};
 static const char *const nRoot[]  = {"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
+
+static const char *const nGto[]   = {"DRUMS","SYNTHS","ALL"};
+static const char *const nEvery[] = {"HALF BAR","BAR","2 BARS","4 BARS","8 BARS"};
+static const char *const nMood[]  = {"CALM","DARK","SPACE","RAIN","MACHINE"};
+static const char *const nPace[]  = {"2 BARS","4 BARS","8 BARS","16 BARS"};
+static const char *const nAdr[]   = {"OFF","SPARSE","PATTERN"};
+static const char *const nSleep[] = {"OFF","15 MIN","30 MIN","60 MIN"};
 
 const ParamInfo PI[P_COUNT] = {
  [P_TUNE]={"TUNE",-24,24,0,F_SEMI,0,"PITCH OF THE SOUND IN SEMITONES"}, [P_START]={"START",0,120,0,F_PCT,0,"SKIP THE BEGINNING OF THE SAMPLE"},
@@ -82,6 +88,23 @@ const ParamInfo GI[G_COUNT] = {
  [G_BPM]={"TEMPO",40,240,120,F_NUM,0,"BEATS PER MINUTE"}, [G_SWING]={"SWING",0,75,0,F_NUM,0,"DELAYS EVERY SECOND STEP. 0 = STRAIGHT"},
  [G_STEPS]={"STEPS",1,4,1,F_NUM,0,"LENGTH OF THIS PATTERN IN BARS"}, [G_SCALE]={"SCALE",0,7,1,F_ENUM,nSc,"KEEPS THE SYNTH NOTES IN A SCALE"},
  [G_ROOT]={"KEY",0,11,9,F_ENUM,nRoot,"ROOT NOTE OF THE SCALE"}, [G_CLICK]={"CLICK",0,1,0,F_ENUM,nOnOff,"METRONOME"},
+ [G_GLON]={"GLITCH",0,1,1,F_ENUM,nOnOff,"SWITCHES ALL GLITCHES OFF OR ON. B DOES THE SAME ON THIS SCREEN"},
+ [G_GLTO]={"APPLIES TO",0,2,0,F_ENUM,nGto,"WHICH TRACKS GET GLITCHED"},
+ [G_GLAUTO]={"AUTO",0,127,0,F_PCT,0,"DROPS IN GLITCHES BY ITSELF WHILE YOU PLAY. HIGHER = MORE OFTEN"},
+ [G_GLMIX]={"GLITCH MIX",0,127,127,F_PCT,0,"HOW MUCH GLITCH AGAINST THE CLEAN SOUND"},
+ [G_EVON]={"EVOLVE",0,1,0,F_ENUM,nOnOff,"SLOWLY CHANGES THE PATTERN AS IT PLAYS. YOUR ORIGINAL IS KEPT SAFE"},
+ [G_EVERY]={"EVERY",0,4,1,F_ENUM,nEvery,"HOW OFTEN SOMETHING CHANGES"},
+ [G_EVNOTE]={"NOTES",0,127,50,F_PCT,0,"HOW MANY STEPS CHANGE AT A TIME"},
+ [G_EVSOUND]={"SOUNDS",0,127,60,F_PCT,0,"HOW FAR FILTERS, PAN AND EFFECTS WANDER"},
+ [G_EVSTRAY]={"STRAY",5,127,60,F_PCT,0,"HOW FAR FROM YOUR ORIGINAL IT MAY GET BEFORE IT TURNS BACK"},
+ [G_AMB]={"AMBIENT",0,1,0,F_ENUM,nOnOff,"MAKES SLOW MUSIC BY ITSELF, IN THE KEY SET ON EFFECTS"},
+ [G_AMOOD]={"MOOD",0,4,0,F_ENUM,nMood,"THE SOUNDS AND THE CHARACTER"},
+ [G_ABUSY]={"BUSY",0,127,55,F_PCT,0,"HOW MANY NOTES"},
+ [G_APACE]={"CHORDS",0,3,1,F_ENUM,nPace,"HOW LONG EACH CHORD LASTS"},
+ [G_ADRUM]={"DRUMS",0,2,0,F_ENUM,nAdr,"SPARSE = A FEW SOFT HITS. PATTERN = YOUR OWN BEAT UNDERNEATH"},
+ [G_ASLEEP]={"SLEEP",0,3,0,F_ENUM,nSleep,"FADES OUT AND STOPS AFTER THIS LONG. COUNTS WHILE IT PLAYS"},
+ [G_SHIMMER]={"SHIMMER",0,127,0,F_PCT,0,"THE REVERB CLIMBS IN OCTAVES. WORKS ON ANY SONG"},
+ [G_FREEZE]={"FREEZE",0,1,0,F_ENUM,nOnOff,"HOLDS THE REVERB FOREVER, LIKE A PHOTOGRAPH OF THE SOUND"},
 };
 
 int track_has(int t, int p)
@@ -94,9 +117,9 @@ int track_has(int t, int p)
     return (p >= P_OSC1 && p <= P_GLIDE) || (p >= P_ENGINE && p <= P_CHAOS);
 }
 
-void track_defaults(int t)
+void track_defaults(int t) { defaults_to(PJ.p[t], t); }
+void defaults_to(int16_t *p, int t)
 {
-    int16_t *p = PJ.p[t];
     for (int i = 0; i < P_COUNT; i++) p[i] = PI[i].def;
     if (t < NDRUM) { p[P_DECAY] = 127; if (t == 4 || t == 5) p[P_CHOKE] = 1; }
     else if (t < T_NOISE) { p[P_VCF] = 2; p[P_CUTOFF] = 60; p[P_FENV] = 25; p[P_LEVEL] = 80; }
@@ -104,38 +127,18 @@ void track_defaults(int t)
 }
 
 static const uint16_t scales[8] = { 0xFFF, 0x5AD, 0xAB5, 0x4A9, 0x295, 0x6AD, 0x5AB, 0x4E9 };
-int scale_snap(int n, int dir)
+int scale_snap(int n, int dir) { return snap_in(PJ.g[G_SCALE], n, dir); }
+int snap_in(int scale, int n, int dir)
 {
-    const uint16_t m = scales[PJ.g[G_SCALE]];
+    const uint16_t m = scales[scale];
     for (int i = 0; i < 12 && !((m >> ((n + 120 - PJ.g[G_ROOT]) % 12)) & 1); i++) n += dir;
     return n < 12 ? 12 : n > 108 ? 108 : n;
 }
 
-/* ------------------------------------------------------------------ helpers */
-static inline float clampf(float x, float a, float b) { return x < a ? a : x > b ? b : x; }
-static inline float softclip(float x) { x = clampf(x, -3, 3); return x * (27 + x * x) / (27 + 9 * x * x); }
-static uint32_t rng = 0x1234567;
-static inline uint32_t rnd(void) { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return rng; }
-static inline float frnd(void) { return (int32_t)rnd() * (1.f / 2147483648.f); }
-static inline float time_of(int v) { const float x = v / 127.f; return 0.001f + x * x * x * 6.f; }   /* 1 ms .. 6 s */
-static inline float decay_coef(float sec) { return expf(-1.f / (sec * SR)); }
-
-/* A state-variable filter (Zavalishin's "TPT" form): stable even when the cutoff moves fast. */
-typedef struct { float a, b; } Svf;
-typedef struct { float g, k, a1, a2, a3; } SvfC;
-static SvfC svf_coef(float hz, float k)
-{
-    SvfC c; c.g = tanf(PI_F * clampf(hz, 16, SR * .45f) / SR); c.k = k;
-    c.a1 = 1 / (1 + c.g * (c.g + k)); c.a2 = c.g * c.a1; c.a3 = c.g * c.a2; return c;
-}
-static inline float svf(Svf *s, const SvfC *c, float x, int type)     /* 0 low, 1 band, 2 high */
-{
-    const float v3 = x - s->b, v1 = c->a1 * s->a + c->a2 * v3, v2 = s->b + c->a2 * s->a + c->a3 * v3;
-    s->a = 2 * v1 - s->a; s->b = 2 * v2 - s->b;
-    return type == 0 ? v2 : type == 1 ? v1 * c->k : x - c->k * v1 - v2;
-}
-
 /* ------------------------------------------------------------------ voices */
+/* Settings are read through TP. Normally that is the song itself; with evolve or ambient on it is a
+ * copy that evolve.c keeps changing, so the song is never touched. */
+static int16_t live_p[NTRK][P_COUNT]; static int16_t (*TP)[P_COUNT] = PJ.p;
 typedef struct {
     int on, stage;               /* envelope: 0 attack, 1 decay/sustain, 2 release, 3 quick fade (choke) */
     float env, vel, fenv;
@@ -153,7 +156,7 @@ typedef struct {
 } Voice;
 static Voice V[NTRK + NPREV];
 static rx_acid_voice acid[2];    /* one for each synth track */
-#define IS303(t) (((t) == T_SYN1 || (t) == T_SYN2) && PJ.p[t][P_ENGINE] == 2)
+#define IS303(t) (((t) == T_SYN1 || (t) == T_SYN2) && TP[t][P_ENGINE] == 2)
 static Sample smp[NDRUM + NPREV];
 static float duck;
 
@@ -163,7 +166,7 @@ void eng_set_sample(int i, Sample s) { V[i < NDRUM ? i : NTRK].on = 0; free(smp[
 static void voice_start(int t, int note, int vel, int gate, int slide)
 {
     Voice *v = &V[t];
-    const int16_t *p = PJ.p[t < NTRK ? t : 0];
+    const int16_t *p = TP[t < NTRK ? t : 0];
     v->vel = vel / 127.f; v->vel *= v->vel * .5f + .5f;
     if (t < NDRUM || t == NTRK) {
         const Sample *s = &smp[t < NDRUM ? t : NDRUM];
@@ -171,7 +174,7 @@ static void voice_start(int t, int note, int vel, int gate, int slide)
         const int prev = t == NTRK;
         v->note = v->target = note; v->pos = prev ? 0 : p[P_START] / 127.0 * s->frames;
         if (!prev && p[P_CHOKE]) for (int i = 0; i < NDRUM; i++)
-            if (i != t && PJ.p[i][P_CHOKE] == p[P_CHOKE] && V[i].on) V[i].stage = 3;
+            if (i != t && TP[i][P_CHOKE] == p[P_CHOKE] && V[i].on) V[i].stage = 3;
         if (t == 0) duck = 1;
         v->gate = -1;
     } else {
@@ -183,37 +186,19 @@ static void voice_start(int t, int note, int vel, int gate, int slide)
         if (slide && v->on && v->stage < 2) return;            /* legato: only the pitch moves */
         v->note = note;
     }
-    v->on = 1; v->stage = 0; v->fenv = 1; v->arp_t = v->arp_i = 0; v->bt = 0; for (int i = 0; i < 4; i++) v->br[i] = frnd(); v->hit = PJ.p[t < NTRK ? t : 0][P_HIT] * (SR / 50);
+    v->on = 1; v->stage = 0; v->fenv = 1; v->arp_t = v->arp_i = 0; v->bt = 0; for (int i = 0; i < 4; i++) v->br[i] = frnd(); v->hit = TP[t < NTRK ? t : 0][P_HIT] * (SR / 50);
     if (t < NDRUM || t == NTRK) v->env = 0;
 }
 
 void eng_trigger(int t, int note, int vel, float sec) { voice_start(t, note, vel, (int)(sec * SR), 0); }
 void eng_preview(void) { voice_start(NTRK, 60, 110, 0, 0); }
 
-static inline float blep(float t, float dt)                    /* smooths the jumps of saw and square: no aliasing */
-{
-    if (dt <= 0) return 0;
-    if (t < dt) { t /= dt; return t + t - t * t - 1; }
-    if (t > 1 - dt) { t = (t - 1) / dt; return t * t + t + t + 1; }
-    return 0;
-}
-static inline float osc(int w, float ph, float dt, float pw)
-{
-    switch (w) {
-    case 0: return 1 - 2 * ph + blep(ph, dt);
-    case 1: pw = .5f; /* fall through */
-    case 4: { float q = ph + 1 - pw; if (q >= 1) q -= 1; return (ph < pw ? 1.f : -1.f) + blep(ph, dt) - blep(q, dt); }
-    case 2: return 4 * fabsf(ph - .5f) - 1;
-    default: { const float x = 2 * ph - 1; const float y = 4 * x * (1 - fabsf(x)); return -(.775f * y + .225f * y * fabsf(y)); }
-    }
-}
-
 static const float lfo_beats[11] = { 16, 8, 4, 2, 1, .75f, .5f, 1/3.f, .25f, 1/6.f, .125f };
 static const float lfo_hz[10] = { .1f, .2f, .5f, 1, 2, 4, 6, 10, 20, 50 };
 
 static void lfo_run(int t, int n)
 {
-    Voice *v = &V[t]; const int r = PJ.p[t][P_LRATE];
+    Voice *v = &V[t]; const int r = TP[t][P_LRATE];
     v->lfo += n * (r < 11 ? PJ.g[G_BPM] / (60.f * lfo_beats[r]) : lfo_hz[r - 11]) / SR;
     if (v->lfo >= 1) { v->lfo -= (int)v->lfo; v->lrnd = frnd(); }
 }
@@ -291,7 +276,7 @@ static void voice_render(int t, float *L, float *R, int n)     /* adds nothing: 
     Voice *v = &V[t];
     const int prev = t == NTRK, drum = t < NDRUM || prev, noise = t == T_NOISE;
     static int16_t plain[P_COUNT];
-    const int16_t *p = prev ? plain : PJ.p[t];
+    const int16_t *p = prev ? plain : TP[t];
     if (prev) { plain[P_DECAY] = 127; }
 
     /* the LFO (lfo_run moves it along) */
@@ -457,7 +442,11 @@ static void effects(float *L, float *R, const float *sd, const float *sr, int n)
     const float fb = g[G_DFB] / 127.f * 1.02f, dt = .05f + .9f * g[G_DTONE] / 127.f, dv = g[G_DLEVEL] / 127.f, wob = g[G_DWOB] * g[G_DWOB] * .004f;
     const float rf = .7f + .28f * g[G_RSIZE] / 127.f, damp = .05f + .75f * g[G_RDAMP] / 127.f, rv = g[G_RLEVEL] / 127.f * .055f;
     const float wd = g[G_RWIDTH] / 127.f, w1 = .5f + wd * .5f, w2 = .5f - wd * .5f, lc = .001f + .12f * powf(g[G_RLOCUT] / 127.f, 2);
-    const int pd = 1 + g[G_RPRE] * 42;
+    const int pd = 1 + g[G_RPRE] * 42, frz = g[G_FREEZE];
+    float rf_ = rf, damp_ = damp, rv_ = rv;
+    if (g[G_AMB]) { if (rf_ < .95f) rf_ = .95f; if (rv_ < .036f) rv_ = .036f; if (damp_ > .5f) damp_ = .5f; }     /* ambient always gets a big room */
+    if (frz) { rf_ = 1; damp_ = 0; }
+    static float shp[8192], sph, slp, shl; static int shw; const float shim = g[G_SHIMMER] / 127.f, shg = .012f * clampf((1 - rf_) * 20, .3f, 2.5f);
     dph += n * .7f / SR; if (dph > 1) dph -= 1;
     const float wb = wob * (1 + sinf(2 * PI_F * dph));
     for (int i = 0; i < n; i++) {
@@ -473,17 +462,34 @@ static void effects(float *L, float *R, const float *sd, const float *sr, int n)
         L[i] += dlp[0] * dv; R[i] += dlp[1] * dv;
         /* reverb: eight comb filters and four all-passes a side (Jezar's public-domain Freeverb design) */
         pre[pw_] = sr[i] + (dlp[0] + dlp[1]) * .08f; const float x0 = pre[(pw_ - pd) & 8191]; pw_ = (pw_ + 1) & 8191;
-        rhp[0] += (x0 - rhp[0]) * lc; const float x = x0 - rhp[0];
+        rhp[0] += (x0 - rhp[0]) * lc; float x = x0 - rhp[0];
+        if (shim > 0) {                                        /* the tail, an octave up, goes back in: two crossfading read heads at double speed */
+            if ((sph += 1.f / 4096) >= 1) sph -= 1;
+            const float q2 = sph + .5f >= 1 ? sph - .5f : sph + .5f, g1 = 1 - fabsf(2 * sph - 1);
+            const float s1 = shp[(shw - 2 - (int)((1 - sph) * 4096)) & 8191], s2 = shp[(shw - 2 - (int)((1 - q2) * 4096)) & 8191];
+            slp += (s1 * g1 + s2 * (1 - g1) - slp) * .35f; shl += (slp - shl) * .05f;      /* no lows in this loop: they would pile up for ever */
+            x += softclip((slp - shl) * shg) * shim * .9f; }
+        if (frz) x = 0;
         float o[2];
         for (int s = 0; s < 2; s++) { float y = 0;
             for (int c = 0; c < 8; c++) { float *p = &cb[s][c][ci[s][c]]; const float v = *p; y += v;
-                cs[s][c] = v * (1 - damp) + cs[s][c] * damp; *p = x + cs[s][c] * rf; if (++ci[s][c] >= cl[c] + s * 23) ci[s][c] = 0; }
+                cs[s][c] = v * (1 - damp_) + cs[s][c] * damp_; *p = x + cs[s][c] * rf_; if (++ci[s][c] >= cl[c] + s * 23) ci[s][c] = 0; }
             for (int c = 0; c < 4; c++) { float *p = &ab[s][c][ai[s][c]]; const float v = *p; *p = y + v * .5f; y = v - y; if (++ai[s][c] >= al[c] + s * 23) ai[s][c] = 0; }
             o[s] = y; }
-        L[i] += (o[0] * w1 + o[1] * w2) * rv; R[i] += (o[1] * w1 + o[0] * w2) * rv;
+        shp[shw] = (o[0] + o[1]) * .5f; shw = (shw + 1) & 8191;
+        L[i] += (o[0] * w1 + o[1] * w2) * rv_; R[i] += (o[1] * w1 + o[0] * w2) * rv_;
     }
 }
 
+static double slept;                                            /* the sleep timer: a minute's fade, then stop */
+static float sleep_gain(int n)
+{
+    static const int mins[4] = { 0, 15, 30, 60 }; const int m = mins[PJ.g[G_ASLEEP]];
+    if (!m || !EV.playing) { if (!m) slept = 0; EV.sleep_left = m ? m * 60 - slept : -1; return 1; }
+    slept += (float)n / SR; const float left = m * 60 - slept; EV.sleep_left = left;
+    if (left <= 0) { slept = 0; PJ.g[G_ASLEEP] = 0; EV.sleep_left = -1; eng_stop(); eng_reset_fx(); return 0; }
+    return left < 60 ? left / 60 * left / 60 : 1;
+}
 static void master(float *L, float *R, int n)
 {
     const int16_t *g = PJ.g;
@@ -509,7 +515,7 @@ static void master(float *L, float *R, int n)
     }
     if (g[G_CRUSH]) { static float cnt; const float st = 1.f / (1 + g[G_CRUSH] * .12f), bits = powf(2, 12 - g[G_CRUSH] * .055f);
         for (int i = 0; i < n; i++) { cnt += st; if (cnt >= 1) { cnt -= 1; mcr[0] = roundf(L[i] * bits) / bits; mcr[1] = roundf(R[i] * bits) / bits; } L[i] = mcr[0]; R[i] = mcr[1]; } }
-    const float am = g[G_COMP] / 127.f, th = 1 - .75f * am, mk = 1 + am * .9f, dr = 1 + g[G_DRIVE] * .02f, od = 1 / powf(dr, .7f), vol = powf(g[G_VOLUME] / 127.f, 1.5f) * 1.1f;
+    const float am = g[G_COMP] / 127.f, th = 1 - .75f * am, mk = 1 + am * .9f, dr = 1 + g[G_DRIVE] * .02f, od = 1 / powf(dr, .7f), vol = powf(g[G_VOLUME] / 127.f, 1.5f) * 1.1f * sleep_gain(n);
     float pl = 0, pr = 0;
     for (int i = 0; i < n; i++) {
         const float a = fmaxf(fabsf(L[i]), fabsf(R[i])); menv += (a - menv) * (a > menv ? .01f : .00015f);
@@ -531,14 +537,18 @@ void eng_play(int songmode)
     PJ.songmode = songmode; EV.songpos = songmode && EV.songpos < NSONG && PJ.song[EV.songpos] >= 0 ? EV.songpos : 0;
     if (songmode) { if (PJ.song[0] < 0) PJ.songmode = 0; else EV.pat = PJ.song[EV.songpos]; }
     for (int t = 0; t < NTRK; t++) V[t].lfo = 0;               /* LFOs start with the bar */
-    cur = -1; next_step = 0; EV.playing = 1;
+    cur = -1; next_step = 0; slept = 0; EV.playing = 1; glitch_reset();
 }
 void eng_stop(void)
 {
-    EV.playing = 0; EV.pos = 0; EV.queued = -1;
+    EV.playing = 0; EV.pos = 0; EV.queued = -1; glitch_reset();
     for (int t = 0; t < NTRK; t++) { V[t].rat_left = 0; if (V[t].on && V[t].stage < 2) V[t].stage = t < NDRUM ? 3 : 2; }
 }
 
+static int audible(int t);
+int eng_audible(int t) { return audible(t); }
+void eng_voice(int t, int note, int vel, int gate, int slide) { voice_start(t, note, vel, gate, slide); }
+float eng_step_len(void) { return step_len(); }
 static int audible(int t)
 {
     int any = 0; for (int i = 0; i < NTRK; i++) any |= PJ.solo[i];
@@ -555,14 +565,17 @@ static void do_step(void)
         else if (EV.queued >= 0) { EV.pat = EV.queued; EV.queued = -1; }
     }
     EV.pos = cur;
+    evo_step(cur); glitch_step(cur % 16);
+    if (PJ.g[G_AMB]) amb_step();
     if (PJ.g[G_CLICK] && cur % 4 == 0) click = cur % 16 ? .5f : 1;
     const float sl = step_len();
     for (int t = 0; t < NTRK; t++) {
-        const Step *s = &PJ.pat[EV.pat].s[t][cur];
+        if (PJ.g[G_AMB] && (t >= NDRUM || PJ.g[G_ADRUM] < 2)) continue;       /* ambient plays these itself */
+        const Step *s = eng_cell(EV.pat, t, cur);
         if (!s->on || !audible(t) || (s->prob < 100 && rnd() % 100 >= s->prob)) continue;
         const int rat = s->ratch < 1 ? 1 : s->ratch;
         /* does the next note slide in? then hold this one until it comes */
-        int hold = 0; if (t >= NDRUM) { const int e = cur + s->len; if (e < len && PJ.pat[EV.pat].s[t][e].on && PJ.pat[EV.pat].s[t][e].slide) hold = 1; }
+        int hold = 0; if (t >= NDRUM) { const int e = cur + s->len; if (e < len && eng_cell(EV.pat, t, e)->on && eng_cell(EV.pat, t, e)->slide) hold = 1; }
         const int gate = rat > 1 ? sl / rat * .6f : sl * (s->len - (hold ? -.6f : .3f));
         voice_start(t, s->note, s->vel, gate, s->slide);
         V[t].rat_left = rat - 1; V[t].rat_gap = V[t].rat_t = sl / rat; V[t].rat_note = s->note; V[t].rat_vel = s->vel; V[t].rat_gate = gate;
@@ -582,23 +595,34 @@ void eng_render(float *out, int frames)
             if (next_step >= 1 && n > (int)next_step) n = (int)next_step;
         }
         for (int t = 0; t < NTRK; t++) if (V[t].rat_left && V[t].rat_t > 0 && n > V[t].rat_t) n = V[t].rat_t;
+        if (PJ.g[G_EVON] || PJ.g[G_AMB]) { evo_params(live_p); TP = live_p; } else TP = PJ.p;
         float mL[CH] = {0}, mR[CH] = {0}, sd[CH] = {0}, sr[CH] = {0}, L[CH], R[CH];
+        /* tracks that get glitched are mixed on a bus of their own first */
+        const int gon = PJ.g[G_GLON], gto = PJ.g[G_GLTO]; float bL[CH] = {0}, bR[CH] = {0}, bd[CH] = {0}, br[CH] = {0};
         duck *= expf(-n / (.09f * SR)); mduck += (duck - mduck) * .5f;
         const float dg = 1 - mduck * PJ.g[G_DUCK] / 127.f * .95f, thr = EV.sy < -.1f ? -EV.sy : 0;
         for (int t = 0; t < NTRK; t++) {
             Voice *v = &V[t];
-            float pk = 0;
+            float pk = 0; const int gb = gon && (gto == 2 || (gto == 0) == (t < NDRUM));
+            float *oL = gb ? bL : mL, *oR = gb ? bR : mR, *od = gb ? bd : sd, *or_ = gb ? br : sr;
             lfo_run(t, n);
             if (v->on) {
                 voice_render(t, L, R, n);
-                const float want = powf(PJ.p[t][P_LEVEL] / 96.f, 2) * .62f * (audible(t) ? 1 : 0) * (t >= NDRUM ? dg : 1);
-                const float d = PJ.p[t][P_DELAY] / 127.f + thr * .8f, r = PJ.p[t][P_REVERB] / 127.f, dl_ = (want - v->lev) / n;
+                const float want = powf(TP[t][P_LEVEL] / 96.f, 2) * .62f * (audible(t) ? 1 : 0) * (t >= NDRUM ? dg : 1);
+                const float d = TP[t][P_DELAY] / 127.f + thr * .8f, r = TP[t][P_REVERB] / 127.f, dl_ = (want - v->lev) / n;
                 for (int i = 0; i < n; i++) { v->lev += dl_;
                     const float a = L[i] * v->lev, b = R[i] * v->lev, m = (a + b) * .5f;
-                    mL[i] += a; mR[i] += b; sd[i] += m * d; sr[i] += m * r; pk = fmaxf(pk, fabsf(m)); }
+                    oL[i] += a; oR[i] += b; od[i] += m * d; or_[i] += m * r; pk = fmaxf(pk, fabsf(m)); }
             }
             EV.meter[t] = fmaxf(pk, EV.meter[t] * .9985f);
             if (v->rat_left) { v->rat_t -= n; if (v->rat_t <= 0) { v->rat_left--; v->rat_t += v->rat_gap; voice_start(t, v->rat_note, v->rat_vel * .85f, v->rat_gate, 0); } }
+        }
+        if (PJ.g[G_AMB]) { const int gb = gon && gto; amb_render(gb ? bL : mL, gb ? bR : mR, gb ? br : sr, n); }
+        if (gon) {
+            /* the glitched sound feeds the delay and reverb too, as strongly as the clean one did on average */
+            static float eb, ed, er; for (int i = 0; i < n; i++) { eb += (fabsf(bL[i] + bR[i]) * .5f - eb) * .001f; ed += (fabsf(bd[i]) - ed) * .001f; er += (fabsf(br[i]) - er) * .001f; }
+            const float w = glitch_run(bL, bR, n), kd = clampf(ed / (eb + 1e-5f), 0, 1.5f) * w, kr = clampf(er / (eb + 1e-5f), 0, 1.5f) * w;
+            for (int i = 0; i < n; i++) { const float m = (bL[i] + bR[i]) * .5f; mL[i] += bL[i]; mR[i] += bR[i]; sd[i] += bd[i] * (1 - w) + m * kd; sr[i] += br[i] * (1 - w) + m * kr; }
         }
         effects(mL, mR, sd, sr, n);
         if (V[NTRK].on) { voice_render(NTRK, L, R, n); for (int i = 0; i < n; i++) { mL[i] += L[i] * .7f; mR[i] += R[i] * .7f; } }
@@ -612,9 +636,10 @@ void eng_render(float *out, int frames)
 float eng_song_seconds(void)
 {
     int st = 0;
+    if (PJ.g[G_AMB]) return 180;                               /* ambient has no end: three minutes */
     if (PJ.songmode) { for (int i = 0; i < NSONG && PJ.song[i] >= 0; i++) st += PJ.pat[PJ.song[i]].len * 16; }
     else st = PJ.pat[EV.pat].len * 64;
     return st * step_len() / SR;
 }
 
-void eng_init(void) { EV.queued = -1; EV.ltrk = -1; memset(V, 0, sizeof V); rx_acid_init(&acid[0], SR); rx_acid_init(&acid[1], SR); eng_reset_fx(); }
+void eng_init(void) { EV.queued = -1; EV.ltrk = -1; memset(V, 0, sizeof V); rx_acid_init(&acid[0], SR); rx_acid_init(&acid[1], SR); eng_reset_fx(); glitch_reset(); evo_reset(); amb_new(1); }

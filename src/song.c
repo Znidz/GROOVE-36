@@ -29,7 +29,8 @@ void project_new(void)
         for (int t = 0; t < NTRK; t++) for (int s = 0; s < NSTEP; s++) step_default(t, &PJ.pat[i].s[t][s]); }
     for (int t = 0; t < NTRK; t++) track_defaults(t);
     for (int i = 0; i < G_COUNT; i++) PJ.g[i] = GI[i].def;
-    memset(PJ.song, -1, sizeof PJ.song); PJ.song[0] = 0;
+    for (int l = 0; l < NLANE; l++) for (int i = 0; i < NLP; i++) PJ.lp[l][i] = LI[l][i].def;
+    memset(PJ.song, -1, sizeof PJ.song); PJ.song[0] = 0; evo_reset();
     preset_apply(T_SYN1, 0); preset_apply(T_SYN2, 4); preset_apply(T_NOISE, 0);
     EV.pat = 0; EV.queued = -1; EV.songpos = 0;
 }
@@ -85,18 +86,18 @@ static const Preset *pre_of(int t, int *n)
 }
 int preset_count(int t) { int n; pre_of(t, &n); return n; }
 const char *preset_name(int t, int i) { int n; const Preset *p = pre_of(t, &n); return n ? p[i % n].name : "DEFAULT"; }
-void preset_apply(int t, int i)
+void preset_to(int16_t *q, int t, int i)
 {
     int n; const Preset *p = pre_of(t, &n);
-    const int pan = PJ.p[t][P_PAN];
-    track_defaults(t); PJ.p[t][P_PAN] = pan;
+    defaults_to(q, t);
     if (!n) return;
-    PJ.p[t][P_FENV] = 0;
-    for (const int16_t *v = p[i % n].v; *v != END; v += 2) PJ.p[t][v[0]] = v[1];
+    q[P_FENV] = 0;
+    for (const int16_t *v = p[i % n].v; *v != END; v += 2) q[v[0]] = v[1];
 }
+void preset_apply(int t, int i) { const int pan = PJ.p[t][P_PAN]; preset_to(PJ.p[t], t, i); PJ.p[t][P_PAN] = pan; }
 
 /* ------------------------------------------------------------------ demo songs */
-const char *const demo_name[NDEMO] = { "DEMO: 909 ACID", "DEMO: 808 ELECTRO", "DEMO: LINN POP", "DEMO: SID CHIP", "DEMO: BLEEP BLOOP" };
+const char *const demo_name[NDEMO] = { "DEMO: 909 ACID", "DEMO: 808 ELECTRO", "DEMO: LINN POP", "DEMO: SID CHIP", "DEMO: BLEEP BLOOP", "DEMO: GLITCH FUNK", "DEMO: AMBIENT DRIFT" };
 
 /* x = hit, X = loud, o = soft, 2-4 = quick repeats, ? = plays half the time */
 static void row(int p, int t, const char *s)
@@ -115,6 +116,7 @@ static void tune(int p, int t, const char *s)
         k->on = 1; k->note = nt; if (*s == '+') k->len = strtol(s + 1, (char **)&s, 10);
         if (*s == 's') { k->slide = 1; s++; } if (*s == '!') { k->vel = 125; s++; } }
 }
+static void gl(int p, int l, const char *s) { int a, n, u; while (sscanf(s, " %d+%d%n", &a, &n, &u) == 2) { PJ.pat[p].gl[l][a] = n; s += u; } }
 static void copy(int a, int b) { PJ.pat[b] = PJ.pat[a]; }
 static void song(const char *s) { int i = 0, n, u; while (i < NSONG && sscanf(s, "%d%n", &n, &u) == 1) { PJ.song[i++] = n - 1; s += u; } }
 
@@ -149,6 +151,17 @@ void project_demo(int n)
         copy(1,2); tune(2,T_SYN2,"0:84+3 3:83+3 6:79+4 12:76+2 14:79+2 16:81+3 19:84+5s 24:86+4 28:83+4s"); row(2,6,"..............................xx");
         PJ.pat[3].len = 1; row(3,1,"X..x..X..x..XXXX"); row(3,6,"..x..x..x..x...."); row(3,0,"X.......X......."); tune(3,T_SYN1,"0:43+4 4:43+4 8:43+4 12:43+4");
         song("1 1 2 3 2 3 1 4 2 3 2 3 4");
+    } else if (n == 5) {
+        g[G_BPM] = 98; g[G_ROOT] = 4; g[G_SWING] = 18; g[G_DUCK] = 25; load_kit("kits/ROCK KIT"); preset_apply(T_SYN1, 2); preset_apply(T_SYN2, 5);
+        PJ.p[1][P_REVERB] = 25; PJ.p[T_SYN2][P_LEVEL] = 66; PJ.p[4][P_LEVEL] = 84; PJ.lp[L_RETRIG][1] = 20; PJ.lp[L_STRETCH][1] = 10;
+        row(0,0,"X..x..x...x..x.."); row(0,1,"....X..o.o..X..o"); row(0,4,"x.xox.xox.xox.x."); row(0,5,"..............x."); tune(0,T_SYN1,"0:28! 3:28 6:31 10:33 11:34s 12:35s 14:26");
+        gl(0,L_RETRIG,"14+2"); gl(0,L_CRUSH,"6+2");
+        copy(0,1); gl(1,L_REVERSE,"3+1 11+1"); gl(1,L_SHUFFLE,"8+3"); gl(1,L_GATE,"4+2"); tune(1,T_SYN2,"2:64 5:67 8:71 13:69");
+        copy(0,2); memset(PJ.pat[2].gl, 0, sizeof PJ.pat[2].gl); gl(2,L_STRETCH,"4+3"); gl(2,L_SHUFFLE,"0+4"); gl(2,L_RETRIG,"8+4"); gl(2,L_FILTER,"8+4"); gl(2,L_TAPE,"12+4"); tune(2,T_SYN2,"0:64+2 6:62 10:59+3");
+        song("1 1 2 1 2 3 1 2 2 3");
+    } else if (n == 6) {
+        g[G_BPM] = 80; g[G_ROOT] = 2; g[G_SCALE] = 5; g[G_AMB] = 1; g[G_AMOOD] = 2; g[G_SHIMMER] = 60; g[G_EVON] = 1; g[G_DTIME] = 9; g[G_RSIZE] = 115; g[G_COMP] = 20; load_kit("kits/CR-78");
+        amb_new(rn(100000));
     } else if (n == 4) {
         g[G_BPM] = 104; g[G_ROOT] = 2; g[G_SCALE] = 3; g[G_SWING] = 30; load_kit("kits/CR-78"); preset_apply(T_SYN1, 18); preset_apply(T_NOISE, 7);
         int16_t *b = PJ.p[T_SYN2]; preset_apply(T_SYN2, 21); b[P_CHAOS] = 45; b[P_DELAY] = 60; b[P_REVERB] = 40; b[P_LEVEL] = 82;
@@ -210,6 +223,17 @@ void dice_pattern(int t, int dens, int amt)
         if (i < 16) bar[i] = d;
         if (chance(amt)) *s = d;                               /* amount 100 = all new, 20 = a few steps change */
     }
+}
+
+/* Glitch blocks where they tend to work: ends of beats and bars, with the odd surprise. */
+void dice_glitch(int dens, int amt)
+{
+    Pattern *p = &PJ.pat[EV.pat]; static const uint8_t odd[16] = { 3,3,8,14, 5,5,12,18, 5,8,14,18, 14,18,26,22 }, ln[8] = { 1,1,2,2,2,3,4,4 };
+    if (amt > 60) memset(p->gl, 0, sizeof p->gl);
+    for (int i = 0; i < 16; i++) if (chance(odd[i] * dens / 38)) { const int l = rn(NLANE); int n = ln[rn(8)]; if (n > 16 - i) n = 16 - i; p->gl[l][i] = n; if (chance(60)) i += n - 1; }
+    for (int l = 0; l < NLANE; l++) { for (int i = 0; i < 16; i++) if (p->gl[l][i]) for (int k = 1; k < p->gl[l][i] && i + k < 16; k++) if (p->gl[l][i + k]) p->gl[l][i] = k;
+        for (int k = 0; k < NLP - 1; k++) if (chance(amt)) { const ParamInfo *q = &LI[l][k]; PJ.lp[l][k] = chance(35) ? q->def : q->min + rn(q->max - q->min + 1); } }
+    PJ.g[G_GLON] = 1;
 }
 
 /* Sensible limits for random settings: nothing painfully loud, silent or endless. */
@@ -423,7 +447,9 @@ int project_save(const char *path)
         if (t < NDRUM) fprintf(f, "s %d %s\n", t, PJ.smp[t]);
         for (int p = 0; p < P_COUNT; p++) if (track_has(t, p)) fprintf(f, "p %d %d %s\n", t, PJ.p[t][p], PI[p].name); }
     for (int i = 0; i < NPAT; i++) { fprintf(f, "l %d %d\n", i, PJ.pat[i].len);
+        for (int l = 0; l < NLANE; l++) for (int k = 0; k < 16; k++) if (PJ.pat[i].gl[l][k]) fprintf(f, "b %d %d %d %d\n", i, l, k, PJ.pat[i].gl[l][k]);
         for (int t = 0; t < NTRK; t++) for (int k = 0; k < NSTEP; k++) { const Step *s = &PJ.pat[i].s[t][k]; if (s->on) fprintf(f, "n %d %d %d %d %d %d %d %d %d\n", i, t, k, s->note, s->vel, s->len, s->slide, s->prob, s->ratch); } }
+    for (int l = 0; l < NLANE; l++) for (int i = 0; i < NLP; i++) fprintf(f, "q %d %d %d\n", l, i, PJ.lp[l][i]);
     for (int i = 0; i < NSONG && PJ.song[i] >= 0; i++) fprintf(f, "o %d %d\n", i, PJ.song[i]);
     fprintf(f, "x %d %d\nend\n", PJ.songmode, EV.pat);
     int ok = !ferror(f) && !fflush(f) && !fsync(fileno(f)); ok &= !fclose(f);
@@ -444,10 +470,13 @@ int project_load(const char *path)
         case 'l': if (sscanf(ln, "l %d %d", &a, &b) == 2 && a >= 0 && a < NPAT) PJ.pat[a].len = lim(b, 1, 4); break;
         case 'n': if (sscanf(ln, "n %d %d %d %d %d %d %d %d %d", v,v+1,v+2,v+3,v+4,v+5,v+6,v+7,v+8) == 9 && v[0] >= 0 && v[0] < NPAT && v[1] >= 0 && v[1] < NTRK && v[2] >= 0 && v[2] < NSTEP)
             PJ.pat[v[0]].s[v[1]][v[2]] = (Step){1, lim(v[3],12,108), lim(v[4],1,127), lim(v[5],1,16), !!v[6], lim(v[7],0,100), lim(v[8],1,4)}; break;
+        case 'b': if (sscanf(ln, "b %d %d %d %d", v,v+1,v+2,v+3) == 4 && v[0] >= 0 && v[0] < NPAT && v[1] >= 0 && v[1] < NLANE && v[2] >= 0 && v[2] < 16) PJ.pat[v[0]].gl[v[1]][v[2]] = lim(v[3], 1, 16 - v[2]); break;
+        case 'q': if (sscanf(ln, "q %d %d %d", v,v+1,v+2) == 3 && v[0] >= 0 && v[0] < NLANE && v[1] >= 0 && v[1] < NLP) PJ.lp[v[0]][v[1]] = lim(v[2], LI[v[0]][v[1]].min, LI[v[0]][v[1]].max); break;
         case 'o': if (sscanf(ln, "o %d %d", &a, &b) == 2 && a >= 0 && a < NSONG) PJ.song[a] = lim(b, 0, NPAT-1); break;
         case 'x': if (sscanf(ln, "x %d %d", &a, &b) == 2) { PJ.songmode = !!a; EV.pat = lim(b, 0, NPAT-1); } break;
         } }
     fclose(f); if (PJ.song[0] < 0) PJ.song[0] = 0;
+    PJ.g[G_FREEZE] = PJ.g[G_ASLEEP] = 0;                       /* these belong to the moment, not the song */
     audio_lock(0); reload_samples(); return 1;
 }
 

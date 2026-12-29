@@ -7,6 +7,7 @@ GROOVE-36 is GPL-3.0-or-later (LICENSE).
 - **LINNDRUM, CR-78, 505 and RHYTHM KING kits**: from oramics/sampled, listed there as public domain. https://github.com/oramics/sampled
 - **Terminus font**: SIL Open Font License 1.1 (OFL.txt).
 - Reverb design: Freeverb by Jezar, public domain. Filter form: Vadim Zavalishin / Andrew Simper.
+- The GLITCH screen is inspired by the Glitch plugins of dblue / Illformed (Kieran Foster). No code from them is used.
 - Ideas for the controls: RHYTHM by Yaniv Schonfeld. https://github.com/willbearfruits/r36s-rhythm
 
 All samples were trimmed and levelled. Roland, Linn, Commodore and Maestro names only say what a sound is modelled on; none of these companies is involved.

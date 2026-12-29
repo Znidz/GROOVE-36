@@ -9,7 +9,7 @@ extern void (*audio_lock)(int on);                       /* set by main.c */
 
 void step_default(int t, Step *s);
 void project_new(void);
-enum { NDEMO = 5 };
+enum { NDEMO = 7 };
 extern const char *const demo_name[NDEMO];
 void project_demo(int n);
 
@@ -21,6 +21,7 @@ void dice_pattern(int t, int density, int amount);       /* density, amount: 0..
 void dice_sound(int t, int amount);
 const char *dice_bleep(int t);                           /* a new random bleep; returns its kind */
 void dice_fx(int amount);
+void dice_glitch(int density, int amount);
 void dice_kit(const uint8_t *locked);
 
 int  scan_folders(Entry *out, int max);

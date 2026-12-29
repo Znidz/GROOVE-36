@@ -1,6 +1,6 @@
 # GROOVE-36
 
-A simple step sequencer for the R36S and other 640x480 handhelds: eight sample tracks, two synths, a noise channel, filters, LFOs, delay and reverb, and dice.
+A simple step sequencer for the R36S and other 640x480 handhelds: eight sample tracks, two synths, a noise channel, filters, LFOs, delay and reverb, glitches, dice, and an ambient mode that plays itself.
 
 ![The step grid](docs/grid.png)
 
@@ -8,7 +8,11 @@ A simple step sequencer for the R36S and other 640x480 handhelds: eight sample t
 |---|---|
 | ![Sound screen](docs/sound.png) | ![Dice screen](docs/dice.png) |
 
-**Early version.** Built and tested with an emulated ARM processor; not yet confirmed on a real handheld.
+| Glitch | Evolve and ambient |
+|---|---|
+| ![Glitch screen](docs/glitch.png) | ![Evolve screen](docs/evolve.png) |
+
+**Early version.** Version 1 runs on an R36S. Glitch, Evolve and Ambient are new and have only been tested on an emulated ARM processor so far.
 
 ## Install
 
@@ -53,6 +57,23 @@ DISK has settings to swap A/B and X/Y and to choose what each stick does.
 - **303**: acid bass with accent and slide. Accents are steps with velocity 115 or more.
 - **BLEEP**: sweeps, hops, FM, warble, repeats and chaos. X rolls a new one.
 
+## Glitch
+
+Eight effects, one lane each: retrigger, tape stop, reverse, shuffle, stretch, gate, crush and filter. Put blocks on the 16 steps to switch them on. Blocks that overlap are combined, and every pattern has its own.
+
+- **A** places or removes a block; hold A and press left or right to change its length
+- **X** opens the settings of the lane, and the ones for all lanes
+- **B** switches all glitches off and on, **Y** rolls new ones
+- hold **L2** and hold any of the D-pad or A B X Y buttons to glitch live
+- **APPLIES TO** picks drums only (the default), synths only, or everything
+- **AUTO** drops in glitches by itself
+
+## Evolve and ambient
+
+**Evolve** changes the pattern a little at a time while it plays, and lets the sounds wander. Your original is not touched: **B** goes back to it, **X** keeps the version you hear. Tracks locked on the DICE screen are left alone. Changed steps have a green mark on the GRID screen.
+
+**Ambient** makes slow music by itself, in the key set on EFFECTS. Pick a mood (Calm, Dark, Space, Rain, Machine), and press **Y** for a new piece. Drums are off unless you choose otherwise. There is a sleep timer, and SHIMMER and FREEZE for the reverb, which work on any song.
+
 ## Build
 
 `./build.sh` makes the ARM program (needs `pip install ziglang` and `libsdl2-dev`). On a Linux PC: `gcc -O3 -ffast-math src/*.c src/x0x/*.c -o groove36 $(sdl2-config --cflags --libs) -lm`, then `./groove36 --window`.
@@ -60,6 +81,9 @@ DISK has settings to swap A/B and X/Y and to choose what each stick does.
 | file | what it does |
 |---|---|
 | `src/engine.c` | makes all the sound |
+| `src/glitch.c` | the glitch lanes |
+| `src/evolve.c` | evolving patterns and ambient mode |
+| `src/dsp.h` | small sound building blocks they share |
 | `src/song.c` | presets, demos, dice, files |
 | `src/main.c` | screens and buttons |
 | `src/x0x/` | the 303 voice, from ReplicantX0X |

@@ -65,13 +65,16 @@ static void knob(int cx, int cy, float v, float zero, uint32_t c)   /* v, zero: 
 
 /* ------------------------------------------------------------------ state */
 enum { B_UP, B_DOWN, B_LEFT, B_RIGHT, B_A, B_B, B_X, B_Y, B_L1, B_R1, B_L2, B_R2, B_SEL, B_START, B_N };
-enum { S_GRID, S_SOUND, S_FX, S_MIX, S_DICE, S_SONG, S_KITS, S_DISK, S_N };
-static const char *const tabs[S_N] = { "GRID", "SOUND", "EFFECTS", "MIXER", "DICE", "SONG", "KITS", "DISK" };
+enum { S_GRID, S_SOUND, S_FX, S_MIX, S_DICE, S_GLITCH, S_EVO, S_SONG, S_KITS, S_DISK, S_N };
+static const char *const tabs[S_N] = { "GRID", "SOUND", "EFFECTS", "MIXER", "DICE", "GLITCH", "EVOLVE", "SONG", "KITS", "DISK" };
 static int held[B_N], used[B_N]; static Uint32 since[B_N];
 static int scr, trk, col, detail, dfield, rec, help, quit, swapab, dirty;
 static int px, py;                                              /* cursor on SOUND */
 static int fx_, fy, mx, sc, preset[NTRK];
-static int dice_row, dens = 50, amount = 70; static uint8_t lock_[NTRK];
+static int dice_row, dens = 50, amount = 70;
+#define lock_ EV.lock
+static int gx, gy, gset, sx_, sy_, ex, ey;                       /* GLITCH: step, lane, settings open; EVOLVE */
+
 static int ka, kb, kcol; static Entry folds[MAXFOLD], files[MAXFILE]; static int nfold, nfile;
 static int stickR = 0, stickL = 1;                             /* what each stick does: see stick_name */
 enum { NSTICK = 3 }; static const char *const stick_name[NSTICK] = { "TRACK FILTER", "LIVE EFFECTS", "PITCH + LFO" };
@@ -123,6 +126,8 @@ static const Row rows_303[]   = { {"303",{P_ENGINE,P_ACWAVE,P_CUTOFF,P_RESO,P_FE
 static const Row rows_bleep[] = { {"BLEEP",{P_ENGINE,P_BWAVE,P_BSWEEP,P_BSWTIME,P_BJUMP,P_BJTIME}}, {"BLOOP",{P_BFM,P_BRATIO,P_BWARB,P_BWSPD,P_BREP,P_CHAOS}}, {"AMP",{P_ATTACK,P_DECAY,P_SUSTAIN,P_RELEASE,P_LEVEL,P_CRUSH}}, F_ROW, {"LFO/FX",{P_LWAVE,P_LRATE,P_LDEPTH,P_LDEST,P_DELAY,P_REVERB}} };
 static const Row rows_noise[] = { {"NOISE",{P_COLOUR,P_TUNE,P_ATTACK,P_DECAY,P_SUSTAIN,P_RELEASE}}, F_ROW, {"LFO",{P_LWAVE,P_LRATE,P_LDEPTH,P_LDEST,P_CRUSH,-1}}, {"OUT",{P_DELAY,P_REVERB,P_LEVEL,P_PAN,-1,-1}} };
 static const Row rows_fx[]    = { {"DELAY",{G_DTIME,G_DFB,G_DTONE,G_DPING,G_DWOB,G_DLEVEL}}, {"REVERB",{G_RSIZE,G_RDAMP,G_RPRE,G_RWIDTH,G_RLOCUT,G_RLEVEL}}, {"MASTER",{G_FILTER,G_DRIVE,G_COMP,G_DUCK,G_CRUSH,G_VOLUME}}, {"SONG",{G_BPM,G_SWING,G_STEPS,G_SCALE,G_ROOT,G_CLICK}} };
+static const Row rows_gl[]    = { {"LANE",{0,1,2,3,-1,-1}}, {"ALL",{4,5,6,7,-1,-1}} };
+static const Row rows_evo[]   = { {"EVOLVE",{G_EVON,G_EVERY,G_EVNOTE,G_EVSOUND,G_EVSTRAY,-1}}, {"AMBIENT",{G_AMB,G_AMOOD,G_ABUSY,G_APACE,G_ADRUM,G_ASLEEP}}, {"SPACE",{G_SHIMMER,G_FREEZE,G_RSIZE,G_RLEVEL,G_DFB,G_DLEVEL}} };
 static const Row *rows_of(int t, int *n)
 {
     if (t < NDRUM) { *n = 4; return rows_drum; } if (t == T_NOISE) { *n = 4; return rows_noise; }
@@ -176,9 +181,10 @@ static void draw_grid(void)
         text(16, y + 3, 1, !on ? LINE : t == trk ? TEXT : DIM, n);
         if (PJ.solo[t]) fill(90, y + 3, 4, 12, YELLOW);
         int tail = 0;
+        const int amb = PJ.g[G_AMB] && (t >= NDRUM || PJ.g[G_ADRUM] < 2);
         for (int i = 0; i < 16; i++) { const int k = pg * 16 + i, x = x0 + i * cw + (i / 4) * 2; if (k >= len) { box(x, y, cw - 3, rh - 3, PANEL); continue; }
-            const Step *s = &pat()->s[t][k]; const uint32_t full = t < NDRUM ? beatcol[i / 4] : tc; uint32_t c = i / 4 & 1 ? CELL : CELL2;
-            if (s->on) { c = mix(BG, full, 90 + s->vel * 166 / 127); if (!on) c = mix(c, BG, 170); tail = s->len - 1; }
+            const Step *s = eng_cell(EV.pat, t, k), *home = &pat()->s[t][k]; const int moved = s != home && (s->on != home->on || (s->on && memcmp(s, home, sizeof *s))); const uint32_t full = t < NDRUM ? beatcol[i / 4] : tc; uint32_t c = i / 4 & 1 ? CELL : CELL2;
+            if (s->on) { c = mix(BG, full, 90 + s->vel * 166 / 127); if (!on || amb) c = mix(c, BG, 170); tail = s->len - 1; }
             else if (tail > 0) { tail--; c = mix(BG, full, 80); }
             fill(x, y, cw - 3, rh - 3, c);
             if (s->on) { const uint32_t k2 = BG;
@@ -187,11 +193,13 @@ static void draw_grid(void)
                 for (int q = 1; q < s->ratch; q++) fill(x + 23 - q * 5 + 5, y + 18, 3, 3, k2);
                 if (s->vel >= ACCENT_VEL) fill(x + 12, y, 7, 3, k2);        /* accent: a notch at the top */
                 if (s->prob < 100) fill(x + 2, y + rh - 6, (cw - 7) * s->prob / 100, 2, k2); }
+            if (moved) fill(x + 1, y + 1, 4, 4, GREEN);                 /* evolve has changed this one */
             if (EV.playing && EV.pos == k) { fill(x, y + rh - 5, cw - 3, 2, TEXT); if (s->on) box(x, y, cw - 3, rh - 3, TEXT); }
             if (t == trk && k == col) { box(x - 1, y - 1, cw - 1, rh - 1, TEXT); box(x, y, cw - 3, rh - 3, held[B_A] ? RED : TEXT); }
         }
     }
     if (EV.cx || EV.cy) { const float r = PJ.p[trk][P_CUTOFF] + EV.cx * 60, q = PJ.p[trk][P_RESO] + EV.cy * 90; fill(196, 410, 240, 20, CELL2); textf(204, 414, 0, trk_col(trk), "CUTOFF %3d   RESO %3d   CLICK: KEEP", (int)(r < 0 ? 0 : r > 127 ? 100 : r / 1.27f), (int)(q < 0 ? 0 : q > 127 ? 100 : q / 1.27f)); }
+    if (PJ.g[G_AMB]) { fill(200, 60, 330, 24, BG); box(200, 60, 330, 24, VIOLET); text(214, 66, 0, TEXT, PJ.g[G_ADRUM] < 2 ? "AMBIENT IS PLAYING, NOT THIS PATTERN. SEE EVOLVE" : "AMBIENT IS PLAYING THE SYNTHS. SEE EVOLVE"); }
     /* details of the step under the cursor */
     const Step *s = cur(); const int syn = trk == T_SYN1 || trk == T_SYN2; const int y = 358; char b[24];
     static const char *const fn[6] = { "NOTE", "VELOCITY", "LENGTH", "SLIDE", "CHANCE", "REPEAT" };
@@ -241,12 +249,12 @@ static void draw_mix(void)
     hint("[<>] TRACK  hold [A]+[D-PAD] LEVEL AND PAN  [B] LISTEN  [Y] MUTE  [X] SOLO");
 }
 
-enum { D_PTRK, D_PDRUM, D_PSYN, D_PALL, D_STRK, D_SALL, D_KIT, D_FX, D_WILD, D_DENS, D_AMT, D_N };
+enum { D_PTRK, D_PDRUM, D_PSYN, D_PALL, D_STRK, D_SALL, D_KIT, D_FX, D_GLITCH, D_WILD, D_DENS, D_AMT, D_N };
 static void draw_dice(void)
 {
-    static const char *const n[D_N] = { "PATTERN: THIS TRACK", "PATTERN: ALL DRUMS", "PATTERN: SYNTHS + NOISE", "PATTERN: EVERYTHING", "SOUND: THIS TRACK", "SOUND: EVERYTHING", "KIT: MIX SAMPLES FROM ALL KITS", "EFFECTS", "THE WHOLE LOT", "DENSITY", "AMOUNT" };
-    static const char *const d[D_N] = { "NEW STEPS FOR THE TRACK LIT ON THE RIGHT", "NEW BEAT, SAME SOUNDS", "NEW BASS LINE, MELODY AND NOISE, IN THE KEY SET ON EFFECTS", "A NEW PATTERN ON EVERY TRACK", "RANDOM SETTINGS FOR THE TRACK LIT ON THE RIGHT", "RANDOM SETTINGS FOR EVERY TRACK", "KICKS STAY KICKS, SNARES STAY SNARES. YOUR OWN SAMPLES COUNT TOO", "RANDOM DELAY, REVERB, SWING AND PUMP", "PATTERN, SOUNDS, KIT AND EFFECTS ALL AT ONCE", "HOW BUSY NEW PATTERNS ARE", "100 = ALL NEW. LOW = SMALL VARIATIONS ON WHAT YOU HAVE" };
-    for (int i = 0; i < D_N; i++) { const int y = 58 + i * 31 + (i >= D_DENS ? 8 : 0), sel = dice_row == i; fill(8, y, 390, 28, sel ? CELL2 : PANEL); if (sel) box(8, y, 390, 28, YELLOW);
+    static const char *const n[D_N] = { "PATTERN: THIS TRACK", "PATTERN: ALL DRUMS", "PATTERN: SYNTHS + NOISE", "PATTERN: EVERYTHING", "SOUND: THIS TRACK", "SOUND: EVERYTHING", "KIT: MIX SAMPLES FROM ALL KITS", "EFFECTS", "GLITCH", "THE WHOLE LOT", "DENSITY", "AMOUNT" };
+    static const char *const d[D_N] = { "NEW STEPS FOR THE TRACK LIT ON THE RIGHT", "NEW BEAT, SAME SOUNDS", "NEW BASS LINE, MELODY AND NOISE, IN THE KEY SET ON EFFECTS", "A NEW PATTERN ON EVERY TRACK", "RANDOM SETTINGS FOR THE TRACK LIT ON THE RIGHT", "RANDOM SETTINGS FOR EVERY TRACK", "KICKS STAY KICKS, SNARES STAY SNARES. YOUR OWN SAMPLES COUNT TOO", "RANDOM DELAY, REVERB, SWING AND PUMP", "NEW GLITCH BLOCKS AND SETTINGS FOR THIS PATTERN", "PATTERN, SOUNDS, KIT AND EFFECTS ALL AT ONCE", "HOW BUSY NEW PATTERNS ARE", "100 = ALL NEW. LOW = SMALL VARIATIONS ON WHAT YOU HAVE" };
+    for (int i = 0; i < D_N; i++) { const int y = 56 + i * 29 + (i >= D_DENS ? 6 : 0), sel = dice_row == i; fill(8, y, 390, 27, sel ? CELL2 : PANEL); if (sel) box(8, y, 390, 27, YELLOW);
         text(i < D_DENS ? 44 : 18, y + 6, 1, sel ? TEXT : DIM, n[i]);
         if (i < D_DENS) { fill(16, y + 5, 18, 18, sel ? YELLOW : LINE); const int q = sel ? (now / 180) % 6 : i % 6;
             static const uint8_t at[8][2] = {{13,13},{13,8},{13,3},{8,13},{8,8},{8,3},{3,13},{3,3}};
@@ -257,6 +265,39 @@ static void draw_dice(void)
         if (lock_[t]) { fill(556, y + 4, 60, 18, RED); textc(586, y + 7, 0, TEXT, "LOCKED"); } }
     text(8, 437, 0, TEXT, d[dice_row]);
     hint("[A] ROLL  [<>] TRACK  [Y] LOCK TRACK  [B] LISTEN  [X] UNDO");
+}
+static void draw_glitch(void)
+{
+    static const uint32_t lc[NLANE] = { RED, ORANGE, YELLOW, GREEN, TEAL, BLUE, VIOLET, CREAM };
+    const int y0 = 54, rh = 33, x0 = 100, cw = 33, on = PJ.g[G_GLON], now16 = EV.playing ? EV.pos % 16 : -1;
+    for (int l = 0; l < NLANE; l++) { const int y = y0 + l * rh, live = EV.glnow >> l & 1;
+        fill(8, y, 88, rh - 3, live ? lc[l] : l == gy ? CELL2 : PANEL); fill(8, y, 4, rh - 3, lc[l]); text(17, y + 9, 0, live ? BG : l == gy ? TEXT : DIM, lane_name[l]);
+        for (int i = 0; i < 16; i++) fill(x0 + i * cw + (i / 4) * 2, y, cw - 3, rh - 3, i == now16 ? LINE : i / 4 & 1 ? CELL : CELL2);
+        for (int i = 0; i < 16; i++) { const int n = pat()->gl[l][i]; if (!n) continue; const int e = i + n - 1 > 15 ? 15 : i + n - 1, x = x0 + i * cw + (i / 4) * 2, x2 = x0 + e * cw + (e / 4) * 2 + cw - 3;
+            fill(x, y, x2 - x, rh - 3, on ? lc[l] : mix(BG, lc[l], 90)); if (now16 >= i && now16 <= e) box(x, y, x2 - x, rh - 3, TEXT); fill(x + 4, y + 11, 3, 8, BG); }
+        if (l == gy && !gset) { const int x = x0 + gx * cw + (gx / 4) * 2; box(x - 1, y - 1, cw - 1, rh - 1, TEXT); box(x, y, cw - 3, rh - 3, held[B_A] ? RED : TEXT); } }
+    static ParamInfo inf[8]; static int16_t val[8]; for (int i = 0; i < 4; i++) { inf[i] = LI[gy][i]; val[i] = PJ.lp[gy][i]; inf[4 + i] = GI[G_GLON + i]; val[4 + i] = PJ.g[G_GLON + i]; }
+    draw_knobs(rows_gl, 2, gset ? sx_ : -1, sy_, 322, 57, inf, val, lc[gy]);
+    fill(432, 322, 200, 109, PANEL); text(442, 328, 0, lc[gy], lane_name[gy]); { const char *h = lane_help[gy]; int y = 346; char ln[33]; while (*h && y < 400) { int n = strlen(h); if (n > 30) { n = 30; while (n && h[n] != ' ') n--; } memcpy(ln, h, n); ln[n] = 0; text(442, y, 0, TEXT, ln); y += 14; h += n; while (*h == ' ') h++; } }
+    if (PJ.g[G_AMB] && PJ.g[G_ADRUM] == 0 && PJ.g[G_GLTO] == 0) text(442, 412, 0, YELLOW, "AMBIENT HAS NO DRUMS NOW"); else if (!on) text(442, 412, 0, RED, "GLITCH IS OFF. B TURNS IT ON");
+    text(8, 437, 0, TEXT, gset ? inf[sy_ * 4 + sx_].help : "EACH PATTERN HAS ITS OWN BLOCKS. THEY REPEAT EVERY BAR. HOLD L2 TO PLAY GLITCHES LIVE");
+    if (gset) hint("hold [A]+[D-PAD] CHANGE  tap [A] SWITCH ON/OFF  [Y] RESET  [X] BACK TO THE BLOCKS");
+    else hint("[A] BLOCK, hold+[<>] LENGTH  [X] SETTINGS  [B] ALL ON/OFF  [Y] ROLL  hold [L2] LIVE");
+}
+static void draw_evo(void)
+{
+    draw_knobs(rows_evo, 3, ex, ey, 58, 76, GI, PJ.g, VIOLET);
+    fill(8, 290, 624, 140, PANEL);
+    if (PJ.g[G_AMB]) { static const char *const nm[4] = { "BELLS 1", "BELLS 2", "BASS", "NOISE" }; static const uint32_t cl[4] = { BLUE, BLUE, TEAL, VIOLET };
+        textf(18, 296, 0, TEXT, "CHORD: %s", EV.playing ? amb_chord : "PRESS START"); if (EV.sleep_left >= 0) textf(480, 296, 0, YELLOW, "SLEEPS IN %d:%02d", (int)EV.sleep_left / 60, (int)EV.sleep_left % 60);
+        for (int l = 0; l < 4; l++) { const int y = 316 + l * 27, n = amb_loop[l].len, st = 8; text(18, y + 5, 0, DIM, nm[l]); for (int i = 0; i < n; i++) { const int hit = EV.playing && i == amb_loop[l].pos; fill(76 + i * st, y, st - 1, 20, hit ? TEXT : amb_loop[l].dot[i] ? cl[l] : CELL); } }
+    } else if (PJ.g[G_EVON]) { const int n = evo_changes(EV.pat); textf(18, 296, 0, TEXT, "%d STEP%s DIFFERENT FROM YOUR ORIGINAL PATTERN %02d", n, n == 1 ? "" : "S", EV.pat + 1);
+        const int len = pat()->len * 16, st = 528 / len; for (int t = 0; t < NTRK; t++) { char b[12]; track_name(t, b); b[8] = 0; const int y = 312 + t * 10 + (t > 0) * 0; for (int k = 0; k < len; k++) { const Step *s = eng_cell(EV.pat, t, k), *o = &pat()->s[t][k]; const int mv = s->on != o->on || (s->on && memcmp(s, o, sizeof *s));
+            fill(80 + k * st, y, st - 1, 8, mv ? GREEN : s->on ? trk_col(t) : CELL); } text(18, y - 2, 0, lock_[t] ? RED : DIM, b); }
+    } else { text(18, 300, 1, TEXT, "TWO WAYS TO LET GO OF THE WHEEL"); text(18, 328, 0, DIM, "EVOLVE KEEPS PLAYING YOUR PATTERN, BUT CHANGES IT A LITTLE AT A TIME. NOTHING IS LOST:"); text(18, 342, 0, DIM, "B GOES BACK TO YOUR ORIGINAL AND X KEEPS THE VERSION YOU ARE HEARING.");
+        text(18, 366, 0, DIM, "AMBIENT MAKES SLOW MUSIC FROM NOTHING. PICK A MOOD, SWITCH IT ON, AND PRESS START."); text(18, 380, 0, DIM, "Y MAKES A NEW PIECE. USE BOTH TOGETHER AND IT NEVER SITS STILL."); text(18, 404, 0, DIM, "TRACKS LOCKED ON THE DICE SCREEN ARE LEFT ALONE BY EVOLVE."); }
+    text(8, 437, 0, TEXT, rows_evo[ey].p[ex] >= 0 ? GI[rows_evo[ey].p[ex]].help : "");
+    hint("[A] SWITCH, hold+[D-PAD] CHANGE  [B] BACK TO ORIGINAL  [X] KEEP THIS  [Y] NEW AMBIENT PIECE");
 }
 static void draw_song(void)
 {
@@ -294,21 +335,20 @@ static const char *slot_path(int i) { static char b[64]; snprintf(b, sizeof b, "
 static void draw_disk(void)
 {
     static Uint32 at; static int have[NSLOT]; if (!at || now - at > 700) { at = now | 1; for (int i = 0; i < NSLOT; i++) have[i] = !access(slot_path(i), R_OK); }
-    text(8, 56, 0, DIM, "YOUR SONGS"); text(328, 56, 0, DIM, "START FROM"); text(328, 237, 0, DIM, "OTHER");
+    text(8, 56, 0, DIM, "YOUR SONGS"); text(328, 56, 0, DIM, "START FROM"); text(328, 269, 0, DIM, "OTHER");
     for (int i = 0; i < DISK_N; i++) { int x = 8, y = 72 + i * 29; char b[60]; int dim = 0;
         if (i < NSLOT) { snprintf(b, sizeof b, "SONG %02d%s", i + 1, have[i] ? "" : "      EMPTY"); dim = !have[i]; }
-        else { x = 328; const int k = i - NSLOT; y = 72 + k * 27 + (k > NDEMO ? 20 : 0); if (k < NDEMO) strcpy(b, demo_name[k]); else if (k == NDEMO) strcpy(b, "EMPTY SONG");
-            else if (k == NDEMO + 1) snprintf(b, sizeof b, "SAVE %s AS A WAV FILE", PJ.songmode ? "SONG" : "PATTERN x4"); else if (k == NDEMO + 2) snprintf(b, sizeof b, "SWAP A/B AND X/Y: %s", swapab ? "ON" : "OFF"); else if (k == NDEMO + 3) snprintf(b, sizeof b, "RIGHT STICK: %s", stick_name[stickR]); else if (k == NDEMO + 4) snprintf(b, sizeof b, "LEFT STICK: %s", stick_name[stickL]); else strcpy(b, "QUIT"); }
-        fill(x, y, 304, i < NSLOT ? 26 : 24, i == dk ? CREAM : PANEL); text(x + 10, y + (i < NSLOT ? 5 : 4), 1, i == dk ? BG : dim ? LINE : TEXT, b); }
-    text(328, 392, 0, DIM, "WAV FILES GO TO THE EXPORTS FOLDER, NEXT TO"); text(328, 405, 0, DIM, "SAMPLES. SWITCH SONG OR PATTERN WITH START ON"); text(328, 418, 0, DIM, "THE SONG OR THE GRID SCREEN.");
-    text(8, 432, 0, DIM, "WHAT YOU ARE WORKING ON ALSO SAVES ITSELF, AND IS THERE WHEN YOU COME BACK.");
+        else { x = 328; const int k = i - NSLOT; y = 72 + k * 24 + (k > NDEMO ? 18 : 0); if (k < NDEMO) strcpy(b, demo_name[k]); else if (k == NDEMO) strcpy(b, "EMPTY SONG");
+            else if (k == NDEMO + 1) snprintf(b, sizeof b, "SAVE %s AS WAV", PJ.g[G_AMB] ? "3 MIN AMBIENT" : PJ.songmode ? "SONG" : "PATTERN x4"); else if (k == NDEMO + 2) snprintf(b, sizeof b, "SWAP A/B AND X/Y: %s", swapab ? "ON" : "OFF"); else if (k == NDEMO + 3) snprintf(b, sizeof b, "RIGHT STICK: %s", stick_name[stickR]); else if (k == NDEMO + 4) snprintf(b, sizeof b, "LEFT STICK: %s", stick_name[stickL]); else strcpy(b, "QUIT"); }
+        fill(x, y, 304, i < NSLOT ? 26 : 22, i == dk ? CREAM : PANEL); text(x + 10, y + (i < NSLOT ? 5 : 3), 1, i == dk ? BG : dim ? LINE : TEXT, b); }
+    text(8, 437, 0, DIM, dk == NSLOT + NDEMO + 1 ? "GOES TO THE EXPORTS FOLDER, NEXT TO SAMPLES. AMBIENT SAVES THREE MINUTES." : "WHAT YOU ARE WORKING ON ALSO SAVES ITSELF, AND IS THERE WHEN YOU COME BACK.");
     hint(dk < NSLOT ? "[A] OPEN  [X] SAVE HERE" : "[A] CHOOSE");
 }
 static void draw_help(void)
 {
     static const char *const l[][2] = {
      {"L1 / R1","PREVIOUS / NEXT SCREEN"},{"START","PLAY / STOP"},{"HOLD L2","PADS: D-PAD AND A B X Y PLAY SOUNDS"},{"R2","RECORD WHAT YOU PLAY ON THE PADS (GRID)"},
-     {"RIGHT STICK","THIS TRACK: SIDEWAYS CUTOFF, UP/DOWN RESONANCE.  CLICK = KEEP"},{"LEFT STICK","WHOLE MIX: SIDEWAYS FILTER, UP ECHO, DOWN STUTTER"},{"",""},
+     {"RIGHT STICK","THIS TRACK: SIDEWAYS CUTOFF, UP/DOWN RESONANCE.  CLICK = KEEP"},{"LEFT STICK","WHOLE MIX: SIDEWAYS FILTER, UP ECHO, DOWN STUTTER"},{"GLITCH + HOLD L2","EIGHT LIVE GLITCHES ON THE D-PAD AND A B X Y"},
      {"SELECT + LEFT/RIGHT","CHANGE PATTERN"},{"SELECT + UP/DOWN","CHANGE TRACK, ON ANY SCREEN"},{"SELECT + A / B","COPY / PASTE PATTERN"},
      {"SELECT + X","DICE: NEW PATTERN FOR THIS TRACK"},{"SELECT + Y","DICE: NEW SOUND FOR THIS TRACK"},{"SELECT + L2","UNDO"},{"SELECT + R2","CLEAR THIS TRACK"},{"SELECT + L1 / R1","SLOWER / FASTER"},{"SELECT + START","HOLD FOR ONE SECOND TO QUIT"} };
     fill(30, 40, 580, 412, BG); box(30, 40, 580, 412, CREAM); text(50, 52, 2, CREAM, "GROOVE-36"); text(210, 66, 0, DIM, "THE BUTTONS");
@@ -318,7 +358,7 @@ static void draw_help(void)
 static void draw_top(void)
 {
     fill(0, 0, W, 22, PANEL); int x = 34; textc(17, 5, 0, DIM, "L1");
-    for (int i = 0; i < S_N; i++) { const int w = 71; if (i == scr) fill(x, 0, w - 2, 22, CREAM); textc(x + w / 2 - 1, 5, 0, i == scr ? BG : DIM, tabs[i]); x += w; }
+    for (int i = 0; i < S_N; i++) { const int w = 57; if (i == scr) fill(x, 0, w - 2, 22, CREAM); textc(x + w / 2 - 1, 5, 0, i == scr ? BG : DIM, tabs[i]); x += w; }
     textc(622, 5, 0, DIM, "R1");
     fill(8, 27, 78, 22, EV.playing ? GREEN : CELL); if (EV.playing) for (int i = 0; i < 6; i++) fill(16 + i, 32 + i, 1, 12 - 2 * i, BG); else fill(15, 33, 9, 9, DIM);
     text(32, 30, 1, EV.playing ? BG : DIM, EV.playing ? "PLAY" : "STOP");
@@ -331,8 +371,10 @@ static void draw_top(void)
 static void draw(void)
 {
     fill(0, 0, W, H, BG); draw_top();
-    switch (scr) { case S_GRID: draw_grid(); break; case S_SOUND: draw_sound(); break; case S_FX: draw_fx(); break; case S_MIX: draw_mix(); break; case S_DICE: draw_dice(); break; case S_SONG: draw_song(); break; case S_KITS: draw_kits(); break; default: draw_disk(); }
-    if (held[B_L2] && !held[B_SEL] && (scr == S_GRID || scr == S_DICE || scr == S_FX || scr == S_MIX)) {
+    switch (scr) { case S_GRID: draw_grid(); break; case S_SOUND: draw_sound(); break; case S_FX: draw_fx(); break; case S_MIX: draw_mix(); break; case S_DICE: draw_dice(); break; case S_GLITCH: draw_glitch(); break; case S_EVO: draw_evo(); break; case S_SONG: draw_song(); break; case S_KITS: draw_kits(); break; default: draw_disk(); }
+    if (held[B_L2] && !held[B_SEL] && scr == S_GLITCH) { fill(100, 330, 500, 100, BG); box(100, 330, 500, 100, CREAM); text(112, 336, 0, DIM, "HOLD A BUTTON TO GLITCH WHAT IS PLAYING"); static const char *const k[8] = {"LEFT","UP","RIGHT","DOWN","Y","X","A","B"};
+        for (int i = 0; i < 8; i++) { char b[10]; snprintf(b, 10, "%s", lane_name[i]); const int lit = EV.glnow >> i & 1; fill(110 + i * 61, 356, 58, 60, lit ? CREAM : CELL); textc(139 + i * 61, 364, 0, lit ? BG : YELLOW, k[i]); textc(139 + i * 61, 390, 0, lit ? BG : TEXT, b); } }
+    if (held[B_L2] && !held[B_SEL] && (scr == S_GRID || scr == S_EVO || scr == S_DICE || scr == S_FX || scr == S_MIX)) {
         fill(120, 366, 400, 82, BG); box(120, 366, 400, 82, trk_col(trk)); text(132, 370, 0, DIM, trk < NDRUM ? "PADS: DRUMS" : "PADS: NOTES IN THE KEY, ON THIS TRACK");
         static const char *const k[8] = {"LEFT","UP","RIGHT","DOWN","Y","X","A","B"}; for (int i = 0; i < 8; i++) { char b[12]; if (trk < NDRUM) { track_name(i, b); b[7] = 0; } else sprintf(b, "%d", i + 1); fill(130 + i * 48, 388, 45, 52, CELL); textc(152 + i * 48, 394, 0, YELLOW, k[i]); textc(152 + i * 48, 416, 0, TEXT, b); } }
     if (help) draw_help();
@@ -373,6 +415,7 @@ static void pad(int b)
 {
     static const int8_t m[B_N] = { [B_LEFT]=0,[B_UP]=1,[B_RIGHT]=2,[B_DOWN]=3,[B_Y]=4,[B_X]=5,[B_A]=6,[B_B]=7 }; const int i = m[b]; int t = trk, note = 60;
     if (trk < NDRUM) t = i; else { note = scale_snap((trk == T_SYN1 ? 36 : 60) + PJ.g[G_ROOT] - (PJ.g[G_ROOT] > 6 ? 12 : 0), 1); for (int k = 0; k < i; k++) note = scale_snap(note + 1, 1); }
+    if (PJ.g[G_AMB] && t < NDRUM && EV.playing) { play_track(t, note, 110); return; }
     play_track(t, note, 110);
     if (rec && EV.playing) { Step *s = &pat()->s[t][EV.pos]; step_default(t, s); s->on = 1; s->note = note; s->vel = 110; dirty = 1; }
 }
@@ -388,6 +431,7 @@ static void roll(void)
     if (r == D_SALL || r == D_WILD) EACH(0, NTRK) dice_sound(t, a);
     if (r == D_KIT || r == D_WILD) dice_kit(lock_);
     if (r == D_FX || r == D_WILD) dice_fx(a);
+    if (r == D_GLITCH) dice_glitch(dens, a);
     if (r == D_STRK) listen();
     say("ROLLED");
 }
@@ -409,7 +453,8 @@ static void export_(void)
 static void next_preset(void) { keep(); if (is_bleep()) { say("%s", dice_bleep(trk)); listen(); return; } const int n = preset_count(trk); if (n) preset[trk] = (preset[trk] + 1) % n; preset_apply(trk, preset[trk]); say("%s", preset_name(trk, preset[trk])); listen(); }
 
 /* ------------------------------------------------------------------ buttons */
-static int was_on, fresh;
+static int was_on, fresh, live_btn;                               /* live_btn: buttons now holding a glitch */
+static void toggle(int g, const char *n) { PJ.g[g] ^= 1; if (g == G_AMB || g == G_EVON) { lock(1); if (g == G_EVON) evo_reset(); else if (PJ.g[G_AMB]) amb_new(rand()); lock(0); } dirty = 1; say("%s %s", n, PJ.g[g] ? "ON" : "OFF"); }
 static void press(int b, int repeat)
 {
     const int dpad = b <= B_RIGHT, face = b >= B_A && b <= B_Y;
@@ -421,9 +466,11 @@ static void press(int b, int repeat)
         case B_LEFT: goto_pattern(-1); break; case B_RIGHT: goto_pattern(1); break; case B_UP: select_track(trk - 1); break; case B_DOWN: select_track(trk + 1); break;
         case B_A: clip = *pat(); has_clip = 1; used[B_A] = 1; say("PATTERN COPIED"); break; case B_B: if (has_clip) { keep(); *pat() = clip; say("PASTED"); } else say("NOTHING COPIED YET"); break;
         case B_X: keep(); dice_pattern(trk, dens, amount); say("NEW PATTERN"); break; case B_Y: keep(); dice_sound(trk, amount); listen(); say("NEW SOUND"); break;
-        case B_L2: undo(); break; case B_R2: keep(); for (int i = 0; i < NSTEP; i++) step_default(trk, &pat()->s[trk][i]); say("TRACK CLEARED"); break;
+        case B_L2: undo(); break; case B_R2: keep(); if (scr == S_GLITCH) { memset(pat()->gl, 0, sizeof pat()->gl); say("GLITCH BLOCKS CLEARED"); break; } for (int i = 0; i < NSTEP; i++) step_default(trk, &pat()->s[trk][i]); say("TRACK CLEARED"); break;
         case B_L1: if (PJ.g[G_BPM] > 40) PJ.g[G_BPM]--; dirty = 1; break; case B_R1: if (PJ.g[G_BPM] < 240) PJ.g[G_BPM]++; dirty = 1; break;
         } return; }
+    if (held[B_L2] && scr == S_GLITCH && (dpad || face)) { static const int8_t m[B_N] = { [B_LEFT]=0,[B_UP]=1,[B_RIGHT]=2,[B_DOWN]=3,[B_Y]=4,[B_X]=5,[B_A]=6,[B_B]=7 };
+        if (!repeat) { EV.glive |= 1 << m[b]; if (!PJ.g[G_GLON]) PJ.g[G_GLON] = 1; used[b] = used[B_L2] = 1; live_btn |= 1 << b; } return; }
     const int tracks_on_l2 = scr == S_SOUND || scr == S_KITS;
     if (held[B_L2] && !tracks_on_l2 && (dpad || face)) { if (!repeat) { if (rec && EV.playing && !used[B_L2]) keep(); pad(b); used[b] = used[B_L2] = 1; } return; }
     if (b == B_L1 || b == B_R1) { scr = (scr + (b == B_L1 ? S_N - 1 : 1)) % S_N; detail = 0; if (scr == S_KITS) { nfold = scan_folders(folds, MAXFOLD - 1); if (ka >= nfold) ka = 0; open_folder(); } return; }
@@ -431,7 +478,7 @@ static void press(int b, int repeat)
     if (b == B_START) { lock(1); if (EV.playing) eng_stop(); else { if (scr == S_SONG) EV.songpos = sc; eng_play(scr == S_SONG ? 1 : scr == S_GRID ? 0 : PJ.songmode); } lock(0); return; }
     if (tracks_on_l2 && (b == B_L2 || b == B_R2)) { select_track(trk + (b == B_L2 ? -1 : 1)); return; }
     if (b == B_R2 && scr == S_GRID) { rec = !rec; say(rec ? "RECORD ON: HOLD L2 AND PLAY" : "RECORD OFF"); return; }
-    if (dpad && held[B_A] && !used[B_A] && scr != S_DISK && scr != S_KITS) used[B_A] = scr == S_GRID ? 1 : (keep(), 1);
+    if (dpad && held[B_A] && !used[B_A] && scr != S_DISK && scr != S_KITS) used[B_A] = scr == S_GRID || (scr == S_GLITCH && !gset) ? 1 : (keep(), 1);
     const int dx = b == B_RIGHT ? 1 : b == B_LEFT ? -1 : 0, dy = b == B_DOWN ? 1 : b == B_UP ? -1 : 0;
 
     switch (scr) {
@@ -459,6 +506,22 @@ static void press(int b, int repeat)
         else if (dpad) { if (dy) dice_row = (dice_row + dy + D_N) % D_N; else select_track(trk + dx); }
         else if (b == B_A) roll(); else if (b == B_X) undo(); else if (b == B_Y) lock_[trk] ^= 1; else if (b == B_B) listen();
         break;
+    case S_GLITCH: { uint8_t (*g)[16] = pat()->gl;
+        if (gset) { const int gp = sy_ == 1; const ParamInfo *q = gp ? &GI[G_GLON + sx_] : &LI[gy][sx_]; int16_t *v = gp ? &PJ.g[G_GLON + sx_] : &PJ.lp[gy][sx_];
+            if (dpad && held[B_A]) change(q, v, b); else if (dpad) { if (dx) sx_ = (sx_ + dx + 4) % 4; if (dy) sy_ ^= 1; } else if (b == B_X) gset = 0; else if (b == B_B) toggle(G_GLON, "GLITCH"); else if (b == B_Y) { keep(); *v = q->def; }
+            break; }
+        if (dpad && held[B_A]) { int k = gx; while (k > 0 && !g[gy][k]) k--; if (g[gy][k] && k + g[gy][k] > gx) { int n = g[gy][k] + dx + (dy ? -dy * 4 : 0), top = 16 - k; for (int i = k + 1; i < 16; i++) if (g[gy][i]) { top = i - k; break; } g[gy][k] = n < 1 ? 1 : n > top ? top : n; dirty = 1; } }
+        else if (dpad) { gx = (gx + dx + 16) % 16; gy = (gy + dy + NLANE) % NLANE; }
+        else if (b == B_A) { keep(); int k = gx; while (k > 0 && !g[gy][k]) k--; was_on = 0; if (g[gy][k] && k + g[gy][k] > gx) { gx = k; was_on = 1; } else g[gy][gx] = 1; }
+        else if (b == B_X) gset = 1; else if (b == B_B) toggle(G_GLON, "GLITCH"); else if (b == B_Y) { keep(); dice_glitch(dens, amount); say("NEW GLITCHES"); }
+        break; }
+    case S_EVO: { const int p = rows_evo[ey].p[ex];
+        if (dpad && held[B_A]) { if (p >= 0 && GI[p].max == 1) { if (!repeat) toggle(p, GI[p].name); } else if (p >= 0) change(&GI[p], &PJ.g[p], b); }
+        else if (dpad) { ex = (ex + dx + 6) % 6; ey = (ey + dy + 3) % 3; }
+        else if (b == B_B) { lock(1); evo_reset(); lock(0); say("BACK TO YOUR ORIGINAL"); }
+        else if (b == B_X) { if (!PJ.g[G_EVON]) say("EVOLVE IS OFF"); else { keep(); lock(1); evo_keep(); lock(0); say("KEPT. THIS IS THE ORIGINAL NOW"); } }
+        else if (b == B_Y) { lock(1); amb_new(rand()); lock(0); if (!PJ.g[G_AMB]) toggle(G_AMB, "AMBIENT"); else say("A NEW PIECE"); }
+        break; }
     case S_SONG: { int n = 0; while (n < NSONG && PJ.song[n] >= 0) n++;
         if (dpad && held[B_A] && sc < n) { const int v = (PJ.song[sc] + dx - dy * 4 + NPAT * 4) % NPAT; PJ.song[sc] = v; dirty = 1; }
         else if (dpad) { sc += dx + dy * 16; if (sc < 0) sc = 0; if (sc > n) sc = n; if (sc > NSONG - 1) sc = NSONG - 1; }
@@ -478,6 +541,12 @@ static void press(int b, int repeat)
 static void release(int b)
 {
     held[b] = 0;
+    if (live_btn >> b & 1) { static const int8_t m[B_N] = { [B_LEFT]=0,[B_UP]=1,[B_RIGHT]=2,[B_DOWN]=3,[B_Y]=4,[B_X]=5,[B_A]=6,[B_B]=7 }; EV.glive &= ~(1 << m[b]); live_btn &= ~(1 << b); return; }
+    if (b == B_A && !used[B_A] && !help && !confirm) {          /* a tap on an ON/OFF setting flips it */
+        if (scr == S_GLITCH && !gset && was_on) { pat()->gl[gy][gx] = 0; was_on = 0; dirty = 1; }
+        if (scr == S_GLITCH && gset && sy_ == 1 && sx_ == 0) toggle(G_GLON, "GLITCH");
+        if (scr == S_EVO) { const int p = rows_evo[ey].p[ex]; if (p >= 0 && GI[p].max == 1) toggle(p, GI[p].name); }
+    }
     if (b == B_SEL && !used[B_SEL]) help = !help;
     if (b == B_A && scr == S_GRID && !used[B_A] && was_on && !detail && !help) { cur()->on = 0; was_on = 0; dirty = 1; }
     if (b == B_A && scr == S_GRID && detail && !used[B_A] && was_on) { cur()->on = 0; was_on = 0; }
@@ -567,7 +636,7 @@ int main(int argc, char **argv)
     { FILE *f = fopen("projects/prefs", "r"); int a, b, c; if (f) { if (fscanf(f, "%d %d %d", &a, &b, &c) == 3) { swapab = !!a; stickR = (unsigned)b % NSTICK; stickL = (unsigned)c % NSTICK; } fclose(f); } }
     if (argc > 2 && !strcmp(argv[1], "--script")) { srand(7); project_demo(0); run_script(argv[2]); return 0; }
     if (!project_load("projects/autosave.g36")) { project_demo(0); PJ.songmode = 1; help = 1; }
-    if (argc > 2 && !strcmp(argv[1], "--bench")) { static float b[1024]; EV.songpos = 0; project_demo(3); eng_play(1); Uint64 a = SDL_GetPerformanceCounter(); const int n = atoi(argv[2]) * SR / 512; for (int i = 0; i < n; i++) eng_render(b, 512); printf("%.2f%% of one core\n", 100.0 * (SDL_GetPerformanceCounter() - a) / SDL_GetPerformanceFrequency() / atoi(argv[2])); return 0; }
+    if (argc > 2 && !strcmp(argv[1], "--bench")) { static float b[1024]; EV.songpos = 0; project_demo(argc > 3 ? atoi(argv[3]) : 3); eng_play(1); Uint64 a = SDL_GetPerformanceCounter(); const int n = atoi(argv[2]) * SR / 512; for (int i = 0; i < n; i++) eng_render(b, 512); printf("%.2f%% of one core\n", 100.0 * (SDL_GetPerformanceCounter() - a) / SDL_GetPerformanceFrequency() / atoi(argv[2])); return 0; }
 
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER)) { printf("SDL: %s\n", SDL_GetError()); return 1; }
     const int windowed = argc > 1 && !strcmp(argv[1], "--window");
