@@ -69,7 +69,7 @@ static int all_in_key(int t, int n)
 {
     const int16_t *p = PJ.p[t]; const int e = p[P_ENGINE], a = p[P_ARP] || e != E_RAVE ? p[P_ARP] : p[P_CHORD]; int c[4]; const int k = chord_of(t, a, n, c);
     for (int i = 0; i < k; i++) { if (!in_key(c[i])) return 0; if (e == 0 && p[P_MIX] > 12 && p[P_MIX] < 115 && !in_key(c[i] + p[P_INTERVAL])) return 0;
-        if (e == E_RAVE && OS_MINOR(p[P_RAVE]) && (!in_key(c[i] + 3) || !in_key(c[i] + 7))) return 0; }
+        if (e == E_RAVE && OS_MINOR(p[P_RAVE]) && (!in_key(c[i] + 3) || !in_key(c[i] + 7) || (p[P_RAVE] == OS_STAB && !in_key(c[i] + 10)))) return 0; }
     return e != 3 || !p[P_BJUMP] || in_key(n + p[P_BJUMP]);
 }
 int key_fits(int t, int n) { find_key(); return all_in_key(t, n); }

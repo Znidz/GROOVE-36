@@ -21,7 +21,7 @@ static const char *const nLr[]    = {"4 BARS","2 BARS","1 BAR","1/2","1/4","1/8 
                                      "0.1 HZ","0.2 HZ","0.5 HZ","1 HZ","2 HZ","4 HZ","6 HZ","10 HZ","20 HZ","50 HZ"};
 static const char *const nDt[]    = {"1/32","1/16 T","1/16","1/8 T","1/16 D","1/8","1/4 T","1/8 D","1/4","1/4 D","1/2"};
 static const char *const nEng[]   = {"ANALOG","SID","303","BLEEP","RAVE"};
-static const char *const nRav[]   = {"PIANO","PLUCK","HOOVER","RAVE STAB","REESE","ORGAN","ORCH HIT","CHOIR","DUB SIREN"};
+static const char *const nRav[]   = {"PIANO","PLUCK","ORGAN","RAVE STAB","ORCH HIT","HOOVER","CHOIR","DUB SIREN"};
 static const char *const nBw[]    = {"SINE","TRI","SQUARE","SAW"};
 static const char *const nAcw[]   = {"SAW","SQUARE"};
 static const char *const nDist[]  = {"OFF","RAT","TUBE","HARD","FUZZ","FOLD"};
@@ -72,7 +72,7 @@ const ParamInfo PI[P_COUNT] = {
  [P_PWMRATE]={"PWM RATE",0,127,40,F_PCT,0,"SPEED OF THE PULSE WIDTH SWEEP"},
  [P_ARP]={"ARP",0,10,0,F_ENUM,nArp,"PLAYS A CHORD ONE NOTE AT A TIME. IN KEY = WHATEVER FITS YOUR SONG"},
  [P_ARPSPD]={"ARP TIME",1,12,1,F_NUM,0,"ONLY FOR ARP RATE CHIP. 1 = FASTEST (50 NOTES A SECOND), 12 = SLOW"},
- [P_RAVE]={"SOUND",0,8,0,F_ENUM,nRav,"THE SOUNDS OF 1991. RAVE STAB AND ORCH HIT ARE A WHOLE MINOR CHORD ON EVERY NOTE"},
+ [P_RAVE]={"SOUND",0,7,0,F_ENUM,nRav,"THE SOUNDS OF 1991. RAVE STAB AND ORCH HIT ARE A WHOLE MINOR CHORD ON EVERY NOTE"},
  [P_CHORD]={"CHORD",0,10,0,F_ENUM,nArp,"ONE STEP PLAYS A WHOLE CHORD. IN KEY = WHATEVER FITS YOUR SONG"},
  [P_DOUBLE]={"DOUBLE",0,3,0,F_ENUM,nDbl,"ADDS THE SAME NOTE AN OCTAVE BELOW, ABOVE, OR BOTH: BIGGER"},
  [P_WIDTH]={"WIDTH",0,127,64,F_PCT,0,"SPREADS THE NOTES BETWEEN LEFT AND RIGHT"},

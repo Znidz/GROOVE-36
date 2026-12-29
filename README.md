@@ -61,7 +61,7 @@ DISK has settings to swap A/B and X/Y and to choose what each stick does.
 - **SID**: Commodore 64 style: 12-bit waves, combined waves, ring modulation, sync, pulse sweeps, fast arpeggios, 6581 or 8580 flavour. An imitation written from the chip's published behaviour, not an emulator.
 - **303**: acid bass with accent and slide. Accents are steps with velocity 115 or more.
 - **BLEEP**: sweeps, hops, FM, warble, repeats and chaos. X rolls a new one.
-- **RAVE**: an old sampler full of 1991. SOUND picks the crunchy piano, pluck, hoover, rave stab, Reese bass, house organ, orchestra hit, choir or dub siren. All are made from scratch when the program starts, so nothing is sampled from a record. CHORD plays a whole chord from one step, and DOUBLE adds octaves.
+- **RAVE**: an old sampler full of 1991. SOUND picks the crunchy piano, pluck, house organ, rave stab, orchestra hit, hoover, choir or dub siren. The Reese bass is a preset of ANALOG. All are made from scratch when the program starts, so nothing is sampled from a record. CHORD plays a whole chord from one step, and DOUBLE adds octaves.
 
 ## Arpeggiator
 
