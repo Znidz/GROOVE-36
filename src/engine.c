@@ -1,5 +1,6 @@
 /* GROOVE-36 - engine.c : sequencer, sampler, synths, noise, filters, LFOs, effects. GPL-3.0-or-later. */
 #include "engine.h"
+#include "still.h"
 #include "oldskool.h"
 #include "dsp.h"
 #include "x0x/rx_acid.h"         /* the 303 voice: ReplicantX0X by DanimanX, MIT licence */
@@ -41,7 +42,7 @@ static const char *const nRoot[]  = {"C","C#","D","D#","E","F","F#","G","G#","A"
 
 static const char *const nGto[]   = {"DRUMS","SYNTHS","ALL"};
 static const char *const nEvery[] = {"HALF BAR","BAR","2 BARS","4 BARS","8 BARS"};
-static const char *const nMood[]  = {"CALM","DARK","SPACE","RAIN","MACHINE"};
+static const char *const nMood[]  = {"CALM","DARK","SPACE","RAIN","MACHINE","PACIFIC","TAPES","8-BIT","NEW AGE","DUB","GAMELAN","NIGHT DRIVE","BROADCAST","JUNGLE DAWN","DEEP SEA"};
 static const char *const nPace[]  = {"2 BARS","4 BARS","8 BARS","16 BARS"};
 static const char *const nAdr[]   = {"OFF","SPARSE","PATTERN"};
 static const char *const nSleep[] = {"OFF","15 MIN","30 MIN","60 MIN"};
@@ -120,7 +121,7 @@ const ParamInfo GI[G_COUNT] = {
  [G_EVSOUND]={"SOUNDS",0,127,60,F_PCT,0,"HOW FAR FILTERS, PAN AND EFFECTS WANDER"},
  [G_EVSTRAY]={"STRAY",5,127,60,F_PCT,0,"HOW FAR FROM YOUR ORIGINAL IT MAY GET BEFORE IT TURNS BACK"},
  [G_AMB]={"AMBIENT",0,1,0,F_ENUM,nOnOff,"MAKES SLOW MUSIC BY ITSELF, IN THE KEY SET ON EFFECTS"},
- [G_AMOOD]={"MOOD",0,4,0,F_ENUM,nMood,"THE SOUNDS AND THE CHARACTER"},
+ [G_AMOOD]={"MOOD",0,14,0,F_ENUM,nMood,"THE SOUNDS AND THE CHARACTER"},
  [G_ABUSY]={"BUSY",0,127,55,F_PCT,0,"HOW MANY NOTES"},
  [G_APACE]={"CHORDS",0,3,1,F_ENUM,nPace,"HOW LONG EACH CHORD LASTS"},
  [G_ADRUM]={"DRUMS",0,2,0,F_ENUM,nAdr,"SPARSE = A FEW SOFT HITS. PATTERN = YOUR OWN BEAT UNDERNEATH"},
@@ -557,7 +558,7 @@ static float st_buf[2][SR]; static int st_w, st_len, st_pos;   /* stutter */
 
 void eng_reset_fx(void)
 {
-    glitch_clear();
+    glitch_clear(); still_clear();
     for (int t = 0; t < NTRK + NPREV; t++) { V[t].on = V[t].rat_left = 0; V[t].res[0] = V[t].res[1] = 0; V[t].ar_on = 0; V[t].ar_idle = SR; }  os_bus_clear(0); os_bus_clear(1);      /* notes still ringing stop as well */
     memset(dl, 0, sizeof dl); memset(cb, 0, sizeof cb); memset(cs, 0, sizeof cs); memset(ab, 0, sizeof ab);
     memset(pre, 0, sizeof pre); memset(mf, 0, sizeof mf); dlp[0] = dlp[1] = rhp[0] = rhp[1] = menv = duck = 0;

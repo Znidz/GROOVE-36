@@ -10,6 +10,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "still.h"                                             /* moods 5 and up */
+int still_song = 1;
 
 /* ------------------------------------------------------------------ evolve: notes */
 static Pattern now_[NPAT], base[NPAT]; static uint8_t have[NPAT];
@@ -183,7 +185,7 @@ static Pad pad[8]; static int side;
 
 static void amb_sounds(void)
 {
-    const int m = amb_mood = PJ.g[G_AMOOD]; int16_t *a = amb_p[0], *b = amb_p[1], *c = amb_p[2];
+    int m = amb_mood = PJ.g[G_AMOOD]; if (m > 4) m = 0; int16_t *a = amb_p[0], *b = amb_p[1], *c = amb_p[2];
     preset_to(a, T_SYN1, mood[m].s1); preset_to(b, T_SYN2, mood[m].s2); preset_to(c, T_NOISE, mood[m].nz);
     a[P_ATTACK] = 55; a[P_RELEASE] = 85; a[P_SUSTAIN] = 100; a[P_DECAY] = 90; a[P_REVERB] = 45; a[P_LEVEL] = 66; a[P_VCF] = 2; a[P_CUTOFF] = 44; a[P_FENV] = 4; a[P_DRIVE] = 0; a[P_ENGINE] = m == 4 ? 1 : 0;
     if (m == 0) b[P_INTERVAL] = 24;                            /* an octave overtone: a fifth would leave the key on some notes */
@@ -217,7 +219,7 @@ void amb_new(uint32_t seed)
 {
     static const int len[4] = { 19, 29, 43, 61 }; rng ^= seed * 2654435761u; if (!rng) rng = 1;
     for (int l = 0; l < 4; l++) { amb_loop[l].len = len[l]; amb_loop[l].pos = 0; for (int i = 0; i < 64; i++) fill_cell(l, i); }
-    tick_ = 0; next_ = 0; root_ = 7; amb_mood = -1; for (int i = 0; i < 8; i++) pad[i].to = 0;
+    tick_ = 0; next_ = 0; root_ = 7; amb_mood = -1; still_new(seed); for (int i = 0; i < 8; i++) pad[i].to = 0;
 }
 
 /* out of a hundred, how many steps play when BUSY is halfway */
@@ -226,8 +228,8 @@ static int plays(int l, int i) { static const int odds[4] = { 22, 14, 5, 4 }; re
 void amb_step(void)
 {
     static const int pace[4] = { 32, 64, 128, 256 }; const int m = PJ.g[G_AMOOD]; const float sl = eng_step_len();
-    if (tick_ % pace[PJ.g[G_APACE]] == 0) chord();
-    for (int l = 0; l < 4; l++) {
+    static int was; if (m > 4) { for (int i = 0; i < 8; i++) pad[i].to = 0; still_step(); was = 1; } else if (tick_ % pace[PJ.g[G_APACE]] == 0 || was) { if (was) { static const int len[4] = { 19, 29, 43, 61 }; for (int l = 0; l < 4; l++) amb_loop[l].len = len[l]; was = 0; } chord(); }
+    for (int l = 0; l < 4 && m < 5; l++) {
         AmbLoop *a = &amb_loop[l]; const int i = a->pos = tick_ % a->len;
         for (int k = 0; k < a->len; k++) a->dot[k] = plays(l, k);
         if (i == 0 && tick_ && chance(45)) fill_cell(l, 1 + rnd() % (a->len - 1));     /* each time round, a loop may change one note */
@@ -246,7 +248,7 @@ void amb_step(void)
 
 void amb_render(float *L, float *R, float *rev, int n)
 {
-    const int m = PJ.g[G_AMOOD]; const float open = clampf(1 + EV.cx * .8f, .2f, 2);
+    still_render(L, R, rev, n); const int m = PJ.g[G_AMOOD] > 4 ? 0 : PJ.g[G_AMOOD]; const float open = clampf(1 + EV.cx * .8f, .2f, 2);
     for (int v = 0; v < 8; v++) { Pad *q = &pad[v];
         if (!EV.playing) q->to = 0;
         if (q->to == 0 && q->env < .0005f) { q->env = 0; continue; }

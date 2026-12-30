@@ -300,7 +300,7 @@ static void draw_evo(void)
 {
     draw_knobs(rows_evo, 3, ex, ey, 58, 76, GI, PJ.g, VIOLET);
     fill(8, 290, 624, 140, PANEL);
-    if (PJ.g[G_AMB]) { static const char *const nm[4] = { "BELLS 1", "BELLS 2", "BASS", "NOISE" }; static const uint32_t cl[4] = { BLUE, BLUE, TEAL, VIOLET };
+    if (PJ.g[G_AMB]) { static const char *const nm_[2][4] = { { "BELLS 1", "BELLS 2", "BASS", "NOISE" }, { "TUNE", "CHORDS", "BASS", "AIR" } }; const char *const *nm = nm_[PJ.g[G_AMOOD] > 4]; static const uint32_t cl[4] = { BLUE, BLUE, TEAL, VIOLET };
         textf(18, 296, 0, TEXT, "CHORD: %s", EV.playing ? amb_chord : "PRESS START"); if (EV.sleep_left >= 0) textf(480, 296, 0, YELLOW, "SLEEPS IN %d:%02d", (int)EV.sleep_left / 60, (int)EV.sleep_left % 60);
         for (int l = 0; l < 4; l++) { const int y = 316 + l * 27, n = amb_loop[l].len, st = 8; text(18, y + 5, 0, DIM, nm[l]); for (int i = 0; i < n; i++) { const int hit = EV.playing && i == amb_loop[l].pos; fill(76 + i * st, y, st - 1, 20, hit ? TEXT : amb_loop[l].dot[i] ? cl[l] : CELL); } }
     } else if (PJ.g[G_EVON]) { const int n = evo_changes(EV.pat); textf(18, 296, 0, TEXT, "%d STEP%s DIFFERENT FROM YOUR ORIGINAL PATTERN %02d", n, n == 1 ? "" : "S", EV.pat + 1);
