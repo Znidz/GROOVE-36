@@ -100,7 +100,7 @@ Eight effects, one lane each: retrigger, tape stop, reverse, shuffle, stretch, g
 
 **Evolve** changes the pattern a little at a time while it plays, and lets the sounds wander. Your original is not touched: **B** goes back to it, **X** keeps the version you hear. New notes stay in key, arpeggios and chords included. That is KEY and SCALE on the EFFECTS screen, or a key worked out from your own notes if SCALE is ALL or your notes do not fit it. The EVOLVE screen shows which key is in use. Tracks locked on the DICE screen are left alone. Changed steps have a green mark on the GRID screen.
 
-**Ambient** makes slow music by itself, in the key set on EFFECTS. Pick a mood (Calm, Dark, Space, Rain, Machine, Pacific, Tapes, 8-Bit, New Age, Dub, Gamelan, Night Drive, Broadcast, Jungle Dawn or Deep Sea), and press **Y** for a new piece. Drums are off unless you choose otherwise. There is a sleep timer, and SHIMMER and FREEZE for the reverb, which work on any song.
+**Ambient** makes slow music by itself, in the key set on EFFECTS. Pick a mood (Calm, Dark, Space, Rain, Machine, Pacific, Tapes, 8-Bit, New Age, Dub, Gamelan, Night Drive, Broadcast, Jungle Dawn, Deep Sea, Modular, Radiophonic or Dawn Tape), and press **Y** for a new piece. Drums are off unless you choose otherwise. There is a sleep timer, and SHIMMER and FREEZE for the reverb, which work on any song.
 
 ## Build
 
@@ -111,7 +111,7 @@ Eight effects, one lane each: retrigger, tape stop, reverse, shuffle, stretch, g
 | `src/engine.c` | makes all the sound |
 | `src/glitch.c` | the glitch lanes |
 | `src/evolve.c` | evolving patterns and ambient mode |
-| `src/still.c`, `src/more.h` | the moods from Pacific to Deep Sea, shared with [Living Grid](https://github.com/Znidz/living-grid) |
+| `src/still.c`, `src/more.h`, `src/studio.h` | the moods from Pacific to Dawn Tape, shared with [Living Grid](https://github.com/Znidz/living-grid) |
 | `src/oldskool.c` | the RAVE sounds. [X3 Wrapper](https://github.com/Znidz/X3-Wrapper) plays the same ones: keep this file the same in both |
 | `src/dsp.h` | small sound building blocks they share |
 | `src/song.c` | presets, demos, dice, files |
