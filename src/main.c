@@ -344,6 +344,7 @@ static void draw_kits(void)
     hint(kcol ? "[A] LOAD ON TRACK  [B] LISTEN  [<] FOLDERS  [L2][R2] TRACK" : "[A] LOAD AS KIT  [>] SAMPLES  [L2][R2] TRACK");
 }
 #define NSLOT 12
+#define SITE "MEGALITHICENTERPRISES.UK"       /* to read, not to press: the handheld has no web browser */
 #define DISK_N (NSLOT + NDEMO + 6)
 static const char *slot_path(int i) { static char b[64]; snprintf(b, sizeof b, "projects/SONG %02d.g36", i + 1); return b; }
 static void draw_disk(void)
@@ -356,7 +357,7 @@ static void draw_disk(void)
             else if (k == NDEMO + 1) snprintf(b, sizeof b, "SAVE %s AS WAV", PJ.g[G_AMB] ? "3 MIN AMBIENT" : PJ.songmode ? "SONG" : "PATTERN x4"); else if (k == NDEMO + 2) snprintf(b, sizeof b, "SWAP A/B AND X/Y: %s", swapab ? "ON" : "OFF"); else if (k == NDEMO + 3) snprintf(b, sizeof b, "RIGHT STICK: %s", stick_name[stickR]); else if (k == NDEMO + 4) snprintf(b, sizeof b, "LEFT STICK: %s", stick_name[stickL]); else strcpy(b, "QUIT"); }
         fill(x, y, 304, i < NSLOT ? 26 : 19, i == dk ? CREAM : PANEL); text(x + 10, y + (i < NSLOT ? 5 : 2), 1, i == dk ? BG : dim ? LINE : TEXT, b); }
     text(8, 437, 0, DIM, dk == NSLOT + NDEMO + 1 ? "GOES TO THE EXPORTS FOLDER, NEXT TO SAMPLES. AMBIENT SAVES THREE MINUTES." : "WHAT YOU ARE WORKING ON ALSO SAVES ITSELF, AND IS THERE WHEN YOU COME BACK.");
-    hint(dk < NSLOT ? "[A] OPEN  [X] SAVE HERE" : "[A] CHOOSE");
+    hint(dk < NSLOT ? "[A] OPEN  [X] SAVE HERE" : "[A] CHOOSE"); text(632 - 8 * (int)strlen(SITE), 458, 1, CREAM, SITE);
 }
 static void draw_help(void)
 {
@@ -365,7 +366,7 @@ static void draw_help(void)
      {"RIGHT STICK","THIS TRACK: SIDEWAYS CUTOFF, UP/DOWN RESONANCE.  CLICK = KEEP"},{"LEFT STICK","WHOLE MIX: SIDEWAYS FILTER, UP ECHO, DOWN STUTTER"},{"GLITCH + HOLD L2","EIGHT LIVE GLITCHES ON THE D-PAD AND A B X Y"},
      {"SELECT + LEFT/RIGHT","CHANGE PATTERN"},{"SELECT + UP/DOWN","CHANGE TRACK, ON ANY SCREEN"},{"SELECT + A / B","COPY / PASTE PATTERN"},
      {"SELECT + X","DICE: NEW PATTERN FOR THIS TRACK, OR RE-CHOP A BREAK"},{"SELECT + Y","DICE: NEW SOUND FOR THIS TRACK"},{"SELECT + L2","UNDO"},{"SELECT + R2","CLEAR THIS TRACK"},{"SELECT + L1 / R1","SLOWER / FASTER"},{"SELECT + START","HOLD FOR ONE SECOND TO QUIT"} };
-    fill(30, 40, 580, 412, BG); box(30, 40, 580, 412, CREAM); text(50, 52, 2, CREAM, "GROOVE-36"); text(210, 66, 0, DIM, "THE BUTTONS");
+    fill(30, 40, 580, 412, BG); box(30, 40, 580, 412, CREAM); text(50, 52, 2, CREAM, "GROOVE-36"); text(210, 66, 0, DIM, "THE BUTTONS"); text(590 - 8 * (int)strlen(SITE), 62, 1, TEXT, SITE);
     for (int i = 0; i < 16; i++) { text(50, 96 + i * 21, 1, YELLOW, l[i][0]); text(220, 98 + i * 21, 0, TEXT, l[i][1]); }
     text(50, 434, 0, DIM, "PRESS ANY BUTTON TO CLOSE");
 }

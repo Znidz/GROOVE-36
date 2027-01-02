@@ -2,6 +2,8 @@
 
 A simple step sequencer for the R36S and other 640x480 handhelds: eight sample tracks, two synths, a noise channel, filters, LFOs, delay and reverb, glitches, dice, and an ambient mode that plays itself.
 
+By Megalithic Enterprises: [megalithicenterprises.uk](https://megalithicenterprises.uk)
+
 ![The step grid](docs/grid.png)
 
 | 303 settings | Dice |
