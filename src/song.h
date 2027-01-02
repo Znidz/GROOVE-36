@@ -9,7 +9,7 @@ extern void (*audio_lock)(int on);                       /* set by main.c */
 
 void step_default(int t, Step *s);
 void project_new(void);
-enum { NDEMO = 10 };
+enum { NDEMO = 12, TEMPLATE = 10 };                        /* from TEMPLATE on: written afresh each time */
 extern const char *const demo_name[NDEMO];
 void project_demo(int n);
 

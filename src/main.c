@@ -350,13 +350,13 @@ static const char *slot_path(int i) { static char b[64]; snprintf(b, sizeof b, "
 static void draw_disk(void)
 {
     static Uint32 at; static int have[NSLOT]; if (!at || now - at > 700) { at = now | 1; for (int i = 0; i < NSLOT; i++) have[i] = !access(slot_path(i), R_OK); }
-    text(8, 56, 0, DIM, "YOUR SONGS"); text(328, 56, 0, DIM, "START FROM"); text(328, 74 + (NDEMO + 1) * 21, 0, DIM, "OTHER");
+    text(8, 56, 0, DIM, "YOUR SONGS"); text(328, 56, 0, DIM, "START FROM"); text(328, 73 + (NDEMO + 1) * 19, 0, DIM, "OTHER");
     for (int i = 0; i < DISK_N; i++) { int x = 8, y = 72 + i * 29; char b[60]; int dim = 0;
         if (i < NSLOT) { snprintf(b, sizeof b, "SONG %02d%s", i + 1, have[i] ? "" : "      EMPTY"); dim = !have[i]; }
-        else { x = 328; const int k = i - NSLOT; y = 72 + k * 21 + (k > NDEMO ? 16 : 0); if (k < NDEMO) strcpy(b, demo_name[k]); else if (k == NDEMO) strcpy(b, "EMPTY SONG");
+        else { x = 328; const int k = i - NSLOT; y = 71 + k * 19 + (k > NDEMO ? 14 : 0); if (k < NDEMO) strcpy(b, demo_name[k]); else if (k == NDEMO) strcpy(b, "EMPTY SONG");
             else if (k == NDEMO + 1) snprintf(b, sizeof b, "SAVE %s AS WAV", PJ.g[G_AMB] ? "3 MIN AMBIENT" : PJ.songmode ? "SONG" : "PATTERN x4"); else if (k == NDEMO + 2) snprintf(b, sizeof b, "SWAP A/B AND X/Y: %s", swapab ? "ON" : "OFF"); else if (k == NDEMO + 3) snprintf(b, sizeof b, "RIGHT STICK: %s", stick_name[stickR]); else if (k == NDEMO + 4) snprintf(b, sizeof b, "LEFT STICK: %s", stick_name[stickL]); else strcpy(b, "QUIT"); }
-        fill(x, y, 304, i < NSLOT ? 26 : 19, i == dk ? CREAM : PANEL); text(x + 10, y + (i < NSLOT ? 5 : 2), 1, i == dk ? BG : dim ? LINE : TEXT, b); }
-    text(8, 437, 0, DIM, dk == NSLOT + NDEMO + 1 ? "GOES TO THE EXPORTS FOLDER, NEXT TO SAMPLES. AMBIENT SAVES THREE MINUTES." : "WHAT YOU ARE WORKING ON ALSO SAVES ITSELF, AND IS THERE WHEN YOU COME BACK.");
+        fill(x, y, 304, i < NSLOT ? 26 : 17, i == dk ? CREAM : PANEL); text(x + 10, y + (i < NSLOT ? 5 : 1), 1, i == dk ? BG : dim ? LINE : TEXT, b); }
+    text(8, 437, 0, DIM, dk >= NSLOT + TEMPLATE && dk < NSLOT + NDEMO ? "A DIFFERENT ONE EACH TIME: KEY, CHORDS, BASS AND SOUNDS. CHOOSE IT AGAIN FOR ANOTHER." : dk == NSLOT + NDEMO + 1 ? "GOES TO THE EXPORTS FOLDER, NEXT TO SAMPLES. AMBIENT SAVES THREE MINUTES." : "WHAT YOU ARE WORKING ON ALSO SAVES ITSELF, AND IS THERE WHEN YOU COME BACK.");
     hint(dk < NSLOT ? "[A] OPEN  [X] SAVE HERE" : "[A] CHOOSE"); text(632 - 8 * (int)strlen(SITE), 458, 1, CREAM, SITE);
 }
 static void draw_help(void)

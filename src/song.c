@@ -129,7 +129,7 @@ int preset_next(int t, int i)
 }
 
 /* ------------------------------------------------------------------ demo songs */
-const char *const demo_name[NDEMO] = { "DEMO: 909 ACID", "DEMO: 808 ELECTRO", "DEMO: LINN POP", "DEMO: SID CHIP", "DEMO: BLEEP BLOOP", "DEMO: GLITCH FUNK", "DEMO: AMBIENT DRIFT", "DEMO: JUNGLE", "DEMO: PIANO RAVE", "DEMO: DARKSIDE" };
+const char *const demo_name[NDEMO] = { "DEMO: 909 ACID", "DEMO: 808 ELECTRO", "DEMO: LINN POP", "DEMO: SID CHIP", "DEMO: BLEEP BLOOP", "DEMO: GLITCH FUNK", "DEMO: AMBIENT DRIFT", "DEMO: JUNGLE", "DEMO: PIANO RAVE", "DEMO: DARKSIDE", "NEW TUNE: HOUSE", "NEW TUNE: LO-FI HOUSE" };
 
 /* x = hit, X = loud, o = soft, 2-4 = quick repeats, ? = plays half the time */
 static void row(int p, int t, const char *s)
@@ -165,10 +165,46 @@ static const char *const riffs[5] = { "x..o..x..o..x.o.", "x....o..x....o.o", "x
 static void copy(int a, int b) { PJ.pat[b] = PJ.pat[a]; }
 static void song(const char *s) { int i = 0, n, u; while (i < NSONG && sscanf(s, "%d%n", &n, &u) == 1) { PJ.song[i++] = n - 1; s += u; } }
 
+/* Templates: old-school house, as X3 Wrapper (Tx3) makes it. Key, chords, bass, rhythm and sounds are picked afresh each time. Every pattern is four bars, a chord to each:
+   1 all of it, 2 all of it with a second riff, 3 beat and bass, 4 beat, 5 chords, 6 breakdown, long chords over the bass, 7 as 1 with a fill. */
+static void house(int lofi)
+{
+    static const int8_t MIN[7] = { 0, 2, 3, 5, 7, 8, 10 }, PROG[7][4] = { {0,5,2,6}, {0,3,5,4}, {0,5,3,6}, {0,2,5,3}, {0,3,6,2}, {0,0,3,3}, {0,6,5,4} };
+    static const uint8_t keys[7] = { 9, 4, 2, 7, 0, 5, 11 };
+    static const char *const H[3] = { "x.ox.xo.x.ox.xo.x.ox.xo.x.ox.xox", "o.x.oxx.o.x.oxx.o.x.oxx.o.x.oxxo", "xxoxxxoxxxoxxxoxxxoxxxoxxxoxxxox" }, *const P[4] = { "...x..x....x.x.....x..x....x.x..", "x..x..x...x.x...x..x..x...x.x...", "......x..x............x..x....x.", "..x....x..x.......x....x..x..x.." },
+        *const BL[4] = { "0:2:0 3:1:0 6:2:12 11:1:0 14:2:7 16:2:0 19:1:0 22:2:12 27:1:7 30:2:9", "2:2:0 6:2:0 10:2:0 13:1:12 14:2:0 18:2:0 22:2:0 26:2:7 30:2:9", "0:3:0 7:1:0 8:2:12 14:2:0 16:3:0 23:1:7 24:2:12 29:3:9", "0:1:0 2:1:12 3:2:0 7:2:7 10:3:0 16:1:0 18:1:12 19:2:0 23:2:7 28:4:9" },
+        *const BR[3] = { "kits/JUNGLE BREAKS/SHUFFLER 165 BPM.wav", "kits/JUNGLE BREAKS/GHOSTS 165 BPM.wav", "kits/JUNGLE BREAKS/TAMBO 165 BPM.wav" }, *const beat = "X...X...X...X...X...X...X...X...", *const clap = "....X.......X.......X.......X...", *const open = "..x...x...x...x...x...x...x...x.";
+    int16_t *g = PJ.g, (*p)[P_COUNT] = PJ.p; const int key = keys[rn(7)]; const int8_t *ch = PROG[rn(7)]; const char *hat = H[rn(3)], *perc = P[rn(4)], *bl = BL[rn(4)]; const int inst = rn(3), r1 = rn(5), r2 = (r1 + 1 + rn(4)) % 5; char q[40];
+    g[G_BPM] = lofi ? 110 + rn(9) : 118 + rn(8); g[G_ROOT] = key; g[G_SCALE] = 1; g[G_SWING] = lofi ? 26 : 16; g[G_VOLUME] = 84; g[G_DUCK] = 30; g[G_DTIME] = 7; g[G_RSIZE] = 74; g[G_DRIVE] = 14; if (lofi || rn(2)) load_kit("kits/909"); else { load_kit("kits/808"); g[G_VOLUME] = 104; }
+    p[0][P_LEVEL] = 94; p[2][P_LEVEL] = 80; p[2][P_REVERB] = 30; p[3][P_LEVEL] = 56; p[3][P_PAN] = -24; p[3][P_DELAY] = 24; p[4][P_LEVEL] = 54; p[5][P_LEVEL] = 68; p[6][P_LEVEL] = 66; p[6][P_PAN] = 26;
+    preset_apply(T_SYN1, preset_find("DEEP BASS")); p[T_SYN1][P_DECAY] = 58; p[T_SYN1][P_SUSTAIN] = 60; p[T_SYN1][P_CUTOFF] = 50; p[T_SYN1][P_LEVEL] = 108;
+    preset_apply(T_SYN2, preset_find((const char *const[]){ "HOUSE ORGAN", "RAVE PIANO", "RAVE STAB" }[inst])); p[T_SYN2][P_LEVEL] = 118; preset_apply(T_NOISE, lofi ? 7 : 2); p[T_NOISE][P_LEVEL] = lofi ? 44 : 56;
+    if (lofi) { g[G_CRUSH] = 14; g[G_DWOB] = 40; for (int t = 0; t < NDRUM; t++) p[t][P_CRUSH] = 20; p[T_SYN2][P_LWAVE] = 0; p[T_SYN2][P_VCF] = 1; p[T_SYN2][P_CUTOFF] = 92; load_sample(1, BR[rn(3)]); p[1][P_BRK] = 1; p[1][P_LEVEL] = 58; p[1][P_REVERB] = 10; }      /* an old sampler, a worn tape, a dusty record, and a break under the beat */
+    int bass[4], root[4]; for (int b = 0; b < 4; b++) { int n = 24 + key + MIN[ch[b]]; while (n < 29) n += 12; while (n > 40) n -= 12; bass[b] = n; n = 48 + key + MIN[ch[b]];
+        if (inst == 2 && (ch[b] == 2 || ch[b] == 5 || ch[b] == 6)) n -= 3;      /* the stab is one minor seventh chord: over a major chord, the one three semitones below holds its notes */
+        while (n < 50) n += 12; while (n > 61) n -= 12; root[b] = n; }
+    for (int i = 0; i < 7; i++) PJ.pat[i].len = 4;
+    for (int b = 0; b < 4; b++) riff(0, T_SYN2, b * 16, riffs[r1], root[b], 3);
+    for (int h = 0; h < 2; h++) { for (int i = 0; i < 32; i++) { const char *const L[4] = { beat, clap, hat, open }; static const int T[4] = { 0, 2, 4, 5 };
+        for (int k = 0; k < 4; k++) if (L[k][i] != '.') { Step *s = &PJ.pat[1].s[T[k]][h * 32 + i]; s->on = 1; s->vel = L[k][i] == 'X' ? 125 : L[k][i] == 'o' ? 60 : 98; }
+        if (perc[i] != '.') { Step *s = &PJ.pat[2].s[3][h * 32 + i]; s->on = 1; s->vel = 90; } } }
+    if (lofi) { chop(1, 1, "0:1 16:9 32:1 48:9"); tune(0, T_NOISE, "0:60+63"); tune(1, T_NOISE, "0:60+63"); } else tune(0, T_NOISE, "32:60+32");
+    { Pattern *a = &PJ.pat[2]; const Pattern *o = &PJ.pat[1]; for (int t = 0; t < NTRK; t++) if (t != 3) memcpy(a->s[t], o->s[t], sizeof a->s[t]); }
+    for (int b = 0; b < 4; b++) { const char *w = bl; int at, len, up, u; const int n = bass[(b + 1) % 4], r = bass[b], f = r + 7 > 45 ? r - 5 : r + 7; int ap = snap_key(1, key, n > r ? n - 2 : n + 2, n > r ? -1 : 1); if (ap == n) ap = r;
+        while (sscanf(w, " %d:%d:%d%n", &at, &len, &up, &u) == 3) { w += u; if (at / 16 != b % 2) continue; Step *s = &PJ.pat[2].s[T_SYN1][b / 2 * 32 + at]; s->on = 1; s->note = up == 9 ? ap : up == 7 ? f : r + up; s->len = len; s->vel = at % 8 ? 96 : 112; } }
+    copy(2, 3); memcpy(PJ.pat[3].s[T_SYN2], PJ.pat[0].s[T_SYN2], sizeof PJ.pat[3].s[T_SYN2]);
+    copy(3, 4); for (int i = 0; i < NSTEP; i++) step_default(T_SYN2, &PJ.pat[4].s[T_SYN2][i]); for (int b = 0; b < 4; b++) riff(4, T_SYN2, b * 16, riffs[r2], root[b], 3); row(4, 6, rn(2) ? "......x...........x.........x........." : "..........x..x............x..x......");
+    copy(0, 5); memcpy(PJ.pat[5].s[T_SYN1], PJ.pat[2].s[T_SYN1], sizeof PJ.pat[5].s[T_SYN1]); for (int i = 0; i < NSTEP; i++) step_default(T_SYN2, &PJ.pat[5].s[T_SYN2][i]); for (int b = 0; b < 4; b++) { snprintf(q, sizeof q, "%d:%d+14", b * 16, root[b]); tune(5, T_SYN2, q); }
+    copy(3, 6); for (int i = 48; i < NSTEP; i++) { step_default(2, &PJ.pat[6].s[2][i]); if (i % 16 == 4 || i % 16 == 7 || i % 16 == 10 || i % 16 > 12) { Step *s = &PJ.pat[6].s[2][i]; s->on = 1; s->vel = 110; } }
+    static Pattern was[5]; memcpy(was, PJ.pat, sizeof was); for (int i = 0; i < 5; i++) PJ.pat[i] = was[(const int[]){ 3, 4, 2, 1, 0 }[i]];      /* made from bare to full, but the full one comes first: it is what START plays on the GRID */
+    song("5 4 3 3 1 1 2 7 6 3 1 2 1 7 4 5");
+}
+
 void project_demo(int n)
 {
     project_new();
     int16_t *g = PJ.g;
+    if (n >= TEMPLATE) { house(n > TEMPLATE); return; }
     if (n == 0) {
         g[G_BPM] = 128; g[G_VOLUME] = 74; g[G_ROOT] = 9; load_kit("kits/909"); preset_apply(T_SYN1, 0); preset_apply(T_SYN2, 4); preset_apply(T_NOISE, 2);
         PJ.p[2][P_REVERB] = 40; PJ.p[3][P_DELAY] = 60; PJ.p[4][P_LEVEL] = 80; PJ.p[5][P_LEVEL] = 84; PJ.p[T_SYN2][P_LEVEL] = 66; PJ.p[T_SYN1][P_DELAY] = 25;

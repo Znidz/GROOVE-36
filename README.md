@@ -75,6 +75,12 @@ Every synth engine has one, in the ARP row of the SOUND screen. It turns one lon
 
 **ARP ORDER** has up, down, up-down, zigzag, rolling, pedal and random. **OCTAVES** makes it climb, **SWELL** lets it rise and sink over eight bars, and repeats on a step make it run faster. **CHIP** is the very fast C64 kind. The dice know about all of it: **SELECT + X** writes long steps for an arpeggio and riffs for chords.
 
+## House templates
+
+On the DISK screen, under START FROM, **NEW TUNE: HOUSE** and **NEW TUNE: LO-FI HOUSE** write an old-school house tune for you to build on. Key, chords, bass line, rhythm and sounds are different each time, so choose it again for another. Lo-fi is slower and swings more, with a quiet break under the beat, record crackle and an old sampler's grit.
+
+Patterns 1 and 2 are the full groove with two different riffs, 3 is beat and bass, 4 the beat, 5 the chords, 6 a breakdown and 7 a fill. They are arranged on the SONG screen. Press **START** there to hear it all.
+
 ## Breaks
 
 Break mode puts a whole drum loop on one track and cuts it into slices. Each step picks a slice, so you can play the loop straight, reorder it, roll it, or turn bits of it backwards.
